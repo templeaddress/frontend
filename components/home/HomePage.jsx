@@ -88,11 +88,15 @@ function Hero({ images, counts }) {
         href="https://web.templeaddress.com/"
         target="_blank"
         rel="noopener noreferrer"
-        className="mt-4 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-gold-300 px-4 py-3 text-sm font-semibold text-brown-950 transition-colors hover:bg-gold-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold-300 sm:w-auto"
+        className="group mt-4 flex w-full max-w-2xl items-center gap-4 rounded-2xl border border-gold-300/60 bg-gradient-to-r from-gold-300 to-gold-400 p-4 text-brown-950 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold-300"
       >
-        <BookOpen size={18} className="shrink-0" aria-hidden="true"/>
-        <span><PublicText>Read the TempleAddress blog</PublicText></span>
-        <ExternalLink size={15} className="shrink-0" aria-hidden="true"/>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brown-950/10"><BookOpen size={22} aria-hidden="true"/></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs font-bold uppercase tracking-wider text-brown-800"><PublicText>Plan your Sabarimala visit</PublicText></span>
+          <span className="mt-1 block text-sm font-medium"><PublicText>Explore visiting times, prasadam and more on our blog.</PublicText></span>
+          <span className="mt-1 inline-flex items-center gap-1 text-sm font-bold underline underline-offset-2"><PublicText>Click here to know more</PublicText><ArrowRight size={15} className="transition group-hover:translate-x-1" aria-hidden="true"/></span>
+        </span>
+        <ExternalLink size={16} className="shrink-0" aria-hidden="true"/>
         <span className="sr-only"> (opens in a new tab)</span>
       </a>
       {stats.length > 0 && <dl className="mt-10 grid max-w-3xl grid-cols-2 gap-4 sm:grid-cols-4">{stats.map(([value, label]) => <div key={label} className="glass rounded-2xl px-4 py-3"><dt className="text-xs text-brown-200"><PublicText>{label}</PublicText></dt><dd className="font-display text-2xl font-semibold text-white">{count(value)}+</dd></div>)}</dl>}
