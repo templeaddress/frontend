@@ -7,7 +7,7 @@ import PublicText from '@/components/PublicText'
 const SOCIAL_ICONS = { facebook: Facebook, instagram: Instagram, youtube: Youtube, x: Twitter, linkedin: Linkedin }
 
 const COLUMNS = [
-  ['Explore', [['/temples', 'Temples'], ['/special', 'Special poojas & events'], ['/festival', 'Festivals'], ['/services', 'Services'], ['/temples?bookable=true', 'Book a pooja'], ['/#reviews', 'Devotee reviews']]],
+  ['Explore', [['/temples', 'Temples'], ['/special', 'Special poojas & events'], ['/festival', 'Festivals'], ['/services', 'Services'], ['/temples?bookable=true', 'Book a pooja'], ['/#reviews', 'Devotee reviews'], ['https://web.templeaddress.com/', 'Blog']]],
   ['For temples & partners', [['/submit-temple', 'Submit a temple'], ['/login?next=/account/listings/new&intent=create-profile', 'Create a profile'], ['/vendor', 'Temple login'], ['/sponsor', 'Sponsor a temple'],
     ['/partner', 'Become a partner'], ['/dealer', 'Dealer portal'], ['/staff', 'Staff login']]],
   ['Help & company', [['/about', 'About TempleAddress'], ['/help', 'User guide'], ['/support', 'Help & support'], ['/contact', 'Contact us'], ['/whatsapp', 'Book on WhatsApp'], ['/download-app', 'Downloads']]],
