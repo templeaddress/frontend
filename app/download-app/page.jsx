@@ -1,6 +1,6 @@
 import { Apple, Download, FileText, MapPin, Smartphone, Sparkles } from 'lucide-react'
 import { PublicShell, TempleMark } from '@/components/ui'
-import { appDownloads } from '@/lib/app-downloads'
+import { ANDROID_PLAY_STORE_URL, appDownloads } from '@/lib/app-downloads'
 import styles from './page.module.css'
 
 export const dynamic = 'force-dynamic'
@@ -18,7 +18,7 @@ function DownloadOption({ available, platform, icon: Icon, label, title }) {
   </>
   const className = `${styles.downloadOption} ${platform === 'android' ? styles.android : styles.ios}`
   return available
-    ? <a className={className} href={platform === 'android' ? '/download-app/android' : '/download-ios'} download={platform === 'android' ? 'TempleaddressApp.apk' : undefined}>{content}</a>
+    ? <a className={className} href={platform === 'android' ? ANDROID_PLAY_STORE_URL : '/download-ios'}>{content}</a>
     : <button className={className} type="button" disabled>{content}</button>
 }
 
@@ -45,10 +45,9 @@ export default function DownloadAppPage() {
               <h2>Take the experience with you</h2>
             </div>
             <div className={styles.options}>
-              <DownloadOption available={Boolean(downloads.android)} platform="android" icon={Smartphone} label="FOR ANDROID" title="Download APK for Android" />
+              <DownloadOption available platform="android" icon={Smartphone} label="FOR ANDROID" title="Get it on Google Play" />
               <DownloadOption available={Boolean(downloads.ios)} platform="ios" icon={Apple} label="FOR IPHONE & IPAD" title="Download for iOS" />
-              {!downloads.android && <p className={styles.availability}>The Android download will be available here soon. You can continue using TempleAddress on the web.</p>}
-              {downloads.android && <p className={styles.availability}>Download the Android APK, then open the downloaded file to install TempleAddress.</p>}
+              <p className={styles.availability}>Install TempleAddress for Android from Google Play.</p>
             </div>
             <nav className={styles.resources} aria-label="TempleAddress documents">
               <h3>Documents</h3>
