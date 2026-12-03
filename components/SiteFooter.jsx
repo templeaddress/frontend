@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Apple, ArrowLeftRight, Award, BadgeIndianRupee, Facebook, Globe2, Instagram, Landmark, Linkedin, Lock, Mail, MessageCircle, Rocket, ShieldCheck, Smartphone, Sparkles, Twitter, Youtube, Zap } from 'lucide-react'
 import { Logo } from '@/components/ui'
+import { ANDROID_PLAY_STORE_URL } from '@/lib/app-downloads'
 import { SITE, whatsappLink } from '@/lib/site'
 import PublicText from '@/components/PublicText'
 
@@ -30,7 +31,7 @@ export default function SiteFooter() {
           <p className="mt-3 max-w-xs text-sm text-brown-200"><PublicText>{SITE.tagline}</PublicText> <PublicText>Discover verified temples, book poojas and donate with zero platform fee.</PublicText></p>
           <div className="mt-4 flex flex-wrap gap-2 text-[11px]"><Chip icon={ShieldCheck}><PublicText>Committee verified</PublicText></Chip><Chip icon={Lock}><PublicText>Secure payments</PublicText></Chip></div>
           <div className="mt-5 flex flex-wrap gap-2">
-            <a href="/download-app/android" download="TempleaddressApp.apk" className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-black/30 px-3 py-2 hover:bg-black/50"><Smartphone size={20} aria-hidden="true"/><span className="leading-tight"><small className="block text-[10px] text-brown-200"><PublicText>Get it for</PublicText></small><b className="text-sm text-white">Android</b></span></a>
+            <a href={ANDROID_PLAY_STORE_URL} className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-black/30 px-3 py-2 hover:bg-black/50"><Smartphone size={20} aria-hidden="true"/><span className="leading-tight"><small className="block text-[10px] text-brown-200"><PublicText>Get it for</PublicText></small><b className="text-sm text-white">Android</b></span></a>
             <Link href="/download-app" className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-black/30 px-3 py-2 hover:bg-black/50"><Apple size={20} aria-hidden="true"/><span className="leading-tight"><small className="block text-[10px] text-brown-200"><PublicText>Download for</PublicText></small><b className="text-sm text-white">iPhone</b></span></Link>
           </div>
           <div className="mt-5 space-y-1.5 text-sm">
