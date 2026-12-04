@@ -148,8 +148,8 @@ export function Phase1Checkout({ mode = 'booking' }) {
   const [donation, setDonation] = useState({ purpose: requested, amount: '', name: '' })
   const [contact, setContact] = useState({ name: '', mobile: '', email: '' })
   const [otp, setOtp] = useState({ challenge: null, code: '' })
-  // null name/mobile follow the contact details until the devotee types a different recipient.
-  const [shipping, setShipping] = useState({ recipient_name: null, mobile: null, address: '', pincode: '' })
+  // Delivery goes to the devotee entered above, so only the address and an optional second number are asked.
+  const [shipping, setShipping] = useState({ address: '', pincode: '', hasAlternate: false, alternate_mobile: '' })
   const [resendSeconds, setResendSeconds] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -164,9 +164,9 @@ export function Phase1Checkout({ mode = 'booking' }) {
     || row.original_name_en?.toLowerCase().includes(query.toLowerCase()))
   const total = cart.reduce((sum, row) => sum + row.amount, 0)
   const needsAddress = cart.some(row => row.delivery)
-  const recipient = { recipient_name: shipping.recipient_name ?? contact.name, mobile: shipping.mobile ?? contact.mobile, address: shipping.address, pincode: shipping.pincode }
+  const alternate = shipping.hasAlternate ? shipping.alternate_mobile : ''
   const orderItems = () => cart.map(({ item }) => item.prasadam?.method === 'home_delivery'
-    ? { ...item, prasadam: { method: 'home_delivery', ...recipient, mobile: `+91${localMobile(recipient.mobile)}` } } : item)
+    ? { ...item, prasadam: { method: 'home_delivery', recipient_name: contact.name.trim(), mobile: `+91${localMobile(contact.mobile)}`, address: shipping.address, pincode: shipping.pincode, ...(alternate ? { alternate_mobile: `+91${localMobile(alternate)}` } : {}) } } : item)
   const verified = isVerifiedUser(me)
   const mobileOptional = verified && !me?.mobile_verified_at
   const labels = mode === 'booking' ? ['Pooja Details', 'Devotee Information', 'Verify Mobile', 'Payment'] : STEPS[mode]
@@ -279,8 +279,9 @@ export function Phase1Checkout({ mode = 'booking' }) {
     if (busy) return
     if (localMobile(contact.mobile).length !== 10 && !(mobileOptional && !contact.mobile)) return setError('Enter a 10-digit mobile number.')
     if (needsAddress) {
-      if (localMobile(recipient.mobile).length !== 10) return setError('Enter a 10-digit mobile number for delivery.')
-      if (!recipient.recipient_name.trim() || !recipient.address.trim()) return setError('Enter the recipient name and address.')
+      if (localMobile(contact.mobile).length !== 10) return setError('Enter a 10-digit mobile number for delivery.')
+      if (shipping.hasAlternate && localMobile(alternate).length !== 10) return setError('Enter a 10-digit alternate mobile number, or untick the box.')
+      if (!shipping.address.trim()) return setError('Enter the delivery address.')
       // Confirm the temple delivers to this pincode before sending an OTP or taking payment.
       setBusy(true)
       try { await clientApi('bookings/quote', { method: 'POST', auth: false, body: { listing_uuid: listing.uuid, items: orderItems() } }) }
@@ -390,13 +391,13 @@ export function Phase1Checkout({ mode = 'booking' }) {
       <h2 className="text-xl font-semibold">{mode === 'booking' ? 'Devotee Information' : 'Contact details'}</h2>
       <p className="text-sm text-brown-500"><PublicText>Your receipt and booking updates go to this contact.</PublicText></p>
       <Field label={<PublicText>Your name</PublicText>}><Input value={contact.name} onChange={event => setContact(value => ({ ...value, name: event.target.value }))} maxLength={160} disabled={busy} required/></Field>
-      <Field label={mobileOptional ? 'Mobile number (optional)' : 'Mobile number'} hint={me?.mobile_verified_at ? 'Verified with OTP' : mobileOptional ? 'Signed in with Google. Add a number for WhatsApp/SMS booking updates.' : 'We will send an OTP to verify this number.'}><div className="flex"><span className="input w-16 shrink-0 rounded-r-none bg-brown-50 text-center">+91</span><Input value={contact.mobile} onChange={event => setContact(value => ({ ...value, mobile: event.target.value.replace(/\D/g, '').slice(0, 10) }))} inputMode="tel" disabled={Boolean(me?.mobile_verified_at) || busy} required={!mobileOptional} placeholder="98765 43210"/></div></Field>
+      <Field label={mobileOptional && !needsAddress ? 'Mobile number (optional)' : 'Mobile number'} hint={me?.mobile_verified_at ? 'Verified with OTP' : mobileOptional ? 'Signed in with Google. Add a number for WhatsApp/SMS booking updates.' : 'We will send an OTP to verify this number.'}><div className="flex"><span className="input w-16 shrink-0 rounded-r-none bg-brown-50 text-center">+91</span><Input value={contact.mobile} onChange={event => setContact(value => ({ ...value, mobile: event.target.value.replace(/\D/g, '').slice(0, 10) }))} inputMode="tel" disabled={Boolean(me?.mobile_verified_at) || busy} required={!mobileOptional || needsAddress} placeholder="98765 43210"/></div></Field>
       {(mode !== 'booking' || !me) && <Field label={<PublicText>Email</PublicText>} hint="Optional, for the receipt"><Input type="email" value={contact.email} onChange={event => setContact(value => ({ ...value, email: event.target.value }))} disabled={busy}/></Field>}
       {needsAddress && <fieldset className="grid gap-3 rounded-xl border border-brown-100 p-4 sm:grid-cols-2"><legend className="px-1 text-sm font-semibold"><PublicText>Prasadam delivery address</PublicText></legend>
-        <Field label="Recipient name"><Input value={recipient.recipient_name} onChange={e => setShipping(a => ({ ...a, recipient_name: e.target.value }))} maxLength={160} disabled={busy} required/></Field>
-        <Field label={<PublicText>Mobile number</PublicText>}><Input value={recipient.mobile} onChange={e => setShipping(a => ({ ...a, mobile: e.target.value.replace(/\D/g, '').slice(0, 10) }))} inputMode="tel" pattern="[0-9]{10}" disabled={busy} required/></Field>
-        <Field label="Address" className="sm:col-span-2"><textarea className="input" rows={3} value={recipient.address} onChange={e => setShipping(a => ({ ...a, address: e.target.value }))} maxLength={500} disabled={busy} required/></Field>
-        <Field label="Pincode"><Input value={recipient.pincode} onChange={e => setShipping(a => ({ ...a, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))} inputMode="numeric" pattern="[0-9]{6}" disabled={busy} required/></Field>
+        <Field label="Full address" className="sm:col-span-2"><textarea className="input" rows={3} value={shipping.address} onChange={e => setShipping(a => ({ ...a, address: e.target.value }))} maxLength={500} placeholder="House name, street, post office, district" disabled={busy} required/></Field>
+        <Field label="PIN code"><Input value={shipping.pincode} onChange={e => setShipping(a => ({ ...a, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))} inputMode="numeric" pattern="[0-9]{6}" disabled={busy} required/></Field>
+        <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={shipping.hasAlternate} onChange={e => setShipping(a => ({ ...a, hasAlternate: e.target.checked }))} disabled={busy}/><PublicText>Add an alternate mobile number</PublicText></label>
+        {shipping.hasAlternate && <Field label="Alternate mobile number"><Input value={shipping.alternate_mobile} onChange={e => setShipping(a => ({ ...a, alternate_mobile: e.target.value.replace(/\D/g, '').slice(0, 10) }))} inputMode="tel" pattern="[0-9]{10}" disabled={busy} required/></Field>}
       </fieldset>}
       {mode === 'booking' && <div><h2><PublicText>Order Summary</PublicText></h2><div className="flex justify-between text-sm"><span>Poojas ({cart.length})</span><span>{money(total)}</span></div><div className={styles.total}><span><PublicText>Total</PublicText></span><span>{money(total)}</span></div></div>}
       {alert}<div className="flex gap-2"><button type="button" disabled={busy} className="btn-g flex-1" onClick={() => setStep(1)}><PublicText>Back</PublicText></button><button disabled={busy} className="btn-p flex-1">{mode === 'booking' && !verified ? (busy ? 'Sending OTP…' : 'Send OTP & continue') : 'Continue'}</button></div>
@@ -420,7 +421,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
       <div className="flex justify-between border-t pt-3 text-lg font-semibold"><span><PublicText>Total</PublicText></span><span>{money(total)}</span></div>
       <p className="text-xs text-brown-500">TempleAddress convenience fee ₹0. Razorpay may add a payment-method charge, shown in its secure window before you pay.</p>
       <p className="text-sm">{[contact.name, contact.mobile && `+91 ${contact.mobile}`, contact.email].filter(Boolean).join(' · ')}</p>
-      {needsAddress && <p className="text-sm"><b>Prasadam by post / courier to:</b> {recipient.recipient_name}, {recipient.address} - {recipient.pincode} · +91 {recipient.mobile}</p>}
+      {needsAddress && <p className="text-sm"><b>Prasadam by post / courier to:</b> {contact.name}, {shipping.address} - {shipping.pincode} · +91 {contact.mobile}{alternate ? ` / +91 ${alternate}` : ''}</p>}
       {alert}
       <div className="flex gap-2"><button type="button" className="btn-g flex-1" onClick={() => setStep(2)}><PublicText>Back</PublicText></button><button onClick={confirmAndPay} disabled={busy} className="btn-p flex-1">{busy ? 'Opening Razorpay…' : `Pay ${money(total)}`}</button></div>
     </section>}
