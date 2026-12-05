@@ -24,7 +24,7 @@ import { StaffDetails, StaffEmpty, StaffNotice, StaffStatus, money, staffDate, t
 const STORE = 'ta-vendor-listing'
 const NAV = {
   temple: [['', 'Dashboard', CalendarCheck], ['/bookings', 'Bookings', ListOrdered], ['/charts', 'Daily charts', ClipboardList], ['/poojas', 'Pooja management', Sparkles], ['/donations', 'Donations', Gift], ['/deliveries', 'Prasadam delivery', Truck], ['/payouts', 'Payouts', Landmark], ['/editor', 'Listing management', PenLine], ['/data', 'Reports & exports', Database], ['/settings', 'Settings', Settings]],
-  festival: [['', 'Dashboard', CalendarCheck], ['/committee', 'Committee workspace', Database], ['/programme', 'Programme', CalendarClock], ['/offerings', 'Offerings', Sparkles], ['/bookings', 'Day sheets', ClipboardList], ['/sponsors', 'Sponsors', Users], ['/charts', 'Daily charts', ClipboardList], ['/donations', 'Donations', Gift], ['/deliveries', 'Prasadam delivery', Truck], ['/payouts', 'Payouts', Landmark], ['/data', 'Reports & exports', Database], ['/profile', 'Festival page editor', PenLine], ['/settings', 'Settings', Settings]],
+  festival: [['', 'Dashboard', CalendarCheck], ['/committee', 'Committee workspace', Database], ['/programme', 'Booking capacity', CalendarClock], ['/offerings', 'Offerings', Sparkles], ['/bookings', 'Day sheets', ClipboardList], ['/sponsors', 'Sponsors', Users], ['/charts', 'Daily charts', ClipboardList], ['/donations', 'Donations', Gift], ['/deliveries', 'Prasadam delivery', Truck], ['/payouts', 'Payouts', Landmark], ['/data', 'Reports & exports', Database], ['/profile', 'Festival page editor', PenLine], ['/settings', 'Settings', Settings]],
   service: [['', 'Dashboard', CalendarCheck], ['/appointments', 'Appointments', CalendarClock], ['/services', 'Services', Sparkles], ['/enquiries', 'Enquiries', MessageSquare], ['/reviews', 'Reviews', Star], ['/profile', 'Provider profile', UserCog]],
 }
 const VendorContext = createContext(null)
@@ -172,8 +172,37 @@ export function VendorSponsors() {
 }
 
 export function VendorProgramme() {
-  const { listing, manage } = useVendor()
-  return <Page><VendorContentEditor listing={listing} manage={manage} programme/></Page>
+  const { listing, manage, base } = useVendor()
+  const [range, setRange] = useState(null)
+  const [fullOnly, setFullOnly] = useState(false)
+  const query = range ? `?from=${range.from}&to=${range.to}` : ''
+  const state = useVendorQuery(`vendor/listings/${listing.uuid}/programme-stats${query}`)
+  const days = state.data?.days || []
+  const visibleDays = fullOnly
+    ? days.map(day => ({ ...day, offerings: day.offerings.filter(offering => offering.remaining === 0) }))
+      .filter(day => day.offerings.length > 0)
+    : days
+  const highest = Math.max(0, ...days.map(day => day.confirmed))
+  return <Page><VendorManageOnly manage={manage}>
+    <h1 className="font-display text-3xl font-semibold">Booking capacity</h1>
+    <p className="mt-2 text-sm text-brown-500">See confirmed bookings and remaining pooja capacity by date. Pending payment holds temporarily reduce available slots.</p>
+    <div className="mt-4 flex flex-wrap gap-2"><Link className="btn-g" href={`${base}/offerings`}>Manage offerings and capacity</Link><Link className="btn-g" href={`${base}/profile`}>Edit festival programme</Link><Link className="btn-g" href={`${base}/bookings`}>View day sheets</Link></div>
+    {state.data && <form key={state.data.from + state.data.to} className="card mt-5 flex flex-wrap items-end gap-3 p-4" onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget); setRange({ from: data.get('from'), to: data.get('to') }) }}>
+      <label className="text-sm">From<input className="input" type="date" name="from" defaultValue={state.data?.from} required/></label>
+      <label className="text-sm">To<input className="input" type="date" name="to" defaultValue={state.data?.to} required/></label>
+      <button className="btn-p">Show dates</button>
+      <label className="flex items-center gap-2 self-center text-sm">
+        <input type="checkbox" checked={fullOnly} onChange={event => setFullOnly(event.target.checked)}/>
+        Show full offerings only
+      </label>
+    </form>}
+    <StaffNotice error={state.error}/>{state.loading && <p>Loading booking statistics…</p>}
+    {highest > 0 && <p className="mt-5 font-semibold">Most booked {days.filter(day => day.confirmed === highest).map(day => day.date).join(', ')} · {highest} confirmed slots</p>}
+    {fullOnly && state.data && !state.loading && !state.error && visibleDays.length === 0 && <p className="mt-4 text-sm" role="status">No full offerings in this date range.</p>}
+    {visibleDays.map(day => <section className="card mt-4 p-5" key={day.date}>
+      {day.offerings.length ? <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Offering</th><th className="p-2">Confirmed</th><th className="p-2">Held</th><th className="p-2">Remaining / capacity</th></tr></thead><tbody>{day.offerings.map(row => <tr key={row.uuid} className="border-t"><td className="p-2">{row.name}</td><td className="p-2">{row.confirmed}</td><td className="p-2">{row.held}</td><td className="p-2">{row.remaining === null ? 'Unavailable' : `${row.remaining} / ${row.capacity}`}</td></tr>)}</tbody></table></div> : <p className="mt-3 text-sm">No active online offerings.</p>}
+    </section>)}
+  </VendorManageOnly></Page>
 }
 export function ServiceAppointments() {
   const { listing, manage } = useVendor()
