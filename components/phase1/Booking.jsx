@@ -99,6 +99,11 @@ function bookingErrorMessage(error) {
   return checkoutMessages(error.fields).map(({ message }) => message).join(' ') || error.message
 }
 
+function rejectsDeliveryPin(option, pincode) {
+  const allowed = option?.prasadam_details?.home_delivery?.pincodes
+  return Array.isArray(allowed) && allowed.length > 0 && !allowed.some(code => String(code) === pincode)
+}
+
 function Stepper({ labels, step, original = false }) {
   if (original) return <ol className={styles.stepper} aria-label="Booking steps">{labels.map((label, index) => <li key={label} className={styles.step} aria-current={index + 1 === step ? 'step' : undefined} aria-label={`${index + 1}. ${label}`}>
     <span className={`${styles.stepDot} ${index + 1 <= step ? styles.stepActive : ''}`} title={label}>{index + 1}</span>
@@ -411,7 +416,15 @@ export function Phase1Checkout({ mode = 'booking' }) {
       if (event.currentTarget.elements.namedItem('email')?.validity.typeMismatch) errors.email = 'Enter a valid email address.'
       if (needsAddress) {
         if (!shipping.address.trim()) errors.address = 'Enter the full delivery address.'
-        if (!/^[0-9]{6}$/.test(shipping.pincode)) errors.pincode = 'Enter a 6-digit PIN code.'
+        if (!/^[0-9]{6}$/.test(shipping.pincode)) {
+          errors.pincode = 'Enter a 6-digit PIN code.'
+        } else {
+          const unavailable = cart.find(row => row.delivery && rejectsDeliveryPin(
+            options.find(option => option.target_uuid === row.item.target_uuid),
+            shipping.pincode,
+          ))
+          if (unavailable) errors.pincode = `Prasadam delivery for ${unavailable.name} is unavailable at PIN code ${shipping.pincode}. Choose another delivery address.`
+        }
         if (shipping.hasAlternate && localMobile(alternate).length !== 10) errors.alternate_mobile = 'Enter a 10-digit alternate mobile number, or untick the box.'
       }
       if ((needsAddress || !mobileOptional || contact.mobile) && localMobile(contact.mobile).length !== 10) {
