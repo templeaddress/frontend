@@ -181,7 +181,6 @@ export function VendorProgramme() {
     </form>}
     <StaffNotice error={state.error}/>{state.loading && <p>Loading booking statistics…</p>}
     {highest > 0 && <p className="mt-5 font-semibold">Most booked {days.filter(day => day.confirmed === highest).map(day => day.date).join(', ')} · {highest} confirmed slots</p>}
-    {days.map(day => <section className="card mt-4 p-5" key={day.date}>
     {fullOnly && state.data && !state.loading && !state.error && visibleDays.length === 0 && <p className="mt-4 text-sm" role="status">No full offerings in this date range.</p>}
     {visibleDays.map(day => <section className="card mt-4 p-5" key={day.date}>
       {day.offerings.length ? <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Offering</th><th className="p-2">Confirmed</th><th className="p-2">Held</th><th className="p-2">Remaining / capacity</th></tr></thead><tbody>{day.offerings.map(row => <tr key={row.uuid} className="border-t"><td className="p-2">{row.name}</td><td className="p-2">{row.confirmed}</td><td className="p-2">{row.held}</td><td className="p-2">{row.remaining === null ? 'Unavailable' : `${row.remaining} / ${row.capacity}`}</td></tr>)}</tbody></table></div> : <p className="mt-3 text-sm">No active online offerings.</p>}
