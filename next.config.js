@@ -26,7 +26,7 @@ const contentSecurityPolicy = [
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
-  "form-action 'self' https://*.razorpay.com",
+  "form-action 'self' https://*.razorpay.com https://pay.easebuzz.in https://testpay.easebuzz.in https://pgbiz.omniware.in",
   "frame-ancestors 'self'",
   ...(isDev ? [] : ['upgrade-insecure-requests']),
 ].join('; ')
