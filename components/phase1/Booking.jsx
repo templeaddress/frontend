@@ -8,6 +8,7 @@ import { CreditCard, Phone, Download, Printer, Share2 } from 'lucide-react'
 import { API_ORIGIN } from '@/lib/api'
 import PublicText, { LANGUAGE_CHANGED } from '@/components/PublicText'
 import { clientApi, isVerifiedUser, publicCatalogueApi, readAuth, requireAuth, saveAuth } from '@/lib/client-api'
+import { apiCollection } from '@/lib/catalogue'
 import StarSelect from './StarSelect'
 import { earliestDate, indiaDate, recurringDates } from '@/lib/booking-dates'
 import OtpInput from './OtpInput'
@@ -65,12 +66,43 @@ const FREQUENCIES = [['weekly', 'Every week'], ['monthly', 'Every month'], ['dai
 function prasadamChoices(option) {
   const details = option.prasadam_details || {}, home = details.home_delivery || {}
   return [...(details.collection === false ? [] : [['collection', 'Collect at temple counter']]),
-    ...(home.enabled ? [['home_delivery', `Home delivery · ${money(home.charge || 0)} per unit${home.timeframe ? ` · ${home.timeframe}` : ''}`]] : []),
+    ...(home.enabled ? [['home_delivery', `Send by post / courier · ${money(home.charge || 0)} per unit${home.timeframe ? ` · ${home.timeframe}` : ''}`]] : []),
     ['not_applicable', 'Not needed']]
 }
 
 const money = value => `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const localMobile = value => String(value || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '')
+
+const checkoutFieldNames = {
+  contact_name: 'name', recipient_name: 'name', name: 'name',
+  contact_mobile: 'mobile', mobile: 'mobile',
+  contact_email: 'email', email: 'email',
+  address: 'address', pincode: 'pincode', alternate_mobile: 'alternate_mobile',
+}
+
+function checkoutMessages(fields) {
+  return Object.entries(fields || {}).flatMap(([key, value]) => {
+    if (typeof value === 'string') {
+      const field = key === 'prasadam' && /pin\s?code/i.test(value) ? 'pincode' : checkoutFieldNames[key]
+      return [{ field, message: value }]
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap(entry => typeof entry === 'string'
+        ? checkoutMessages({ [key]: entry })
+        : checkoutMessages(entry))
+    }
+    return value && typeof value === 'object' ? checkoutMessages(value) : []
+  })
+}
+
+function bookingErrorMessage(error) {
+  return checkoutMessages(error.fields).map(({ message }) => message).join(' ') || error.message
+}
+
+function rejectsDeliveryPin(option, pincode) {
+  const allowed = option?.prasadam_details?.home_delivery?.pincodes
+  return Array.isArray(allowed) && allowed.length > 0 && !allowed.some(code => String(code) === pincode)
+}
 
 function Stepper({ labels, step, original = false }) {
   if (original) return <ol className={styles.stepper} aria-label="Booking steps">{labels.map((label, index) => <li key={label} className={styles.step} aria-current={index + 1 === step ? 'step' : undefined} aria-label={`${index + 1}. ${label}`}>
@@ -84,17 +116,41 @@ function Stepper({ labels, step, original = false }) {
   </li>)}</ol>
 }
 
+function RemainingSlots({ path }) {
+  const [availability, setAvailability] = useState()
+  useEffect(() => {
+    let current = true
+    clientApi(path, { auth: false }).then(data => {
+      if (current) setAvailability(data)
+    }).catch(() => {
+      if (current) setAvailability(null)
+    })
+    return () => { current = false }
+  }, [path])
+
+  let message = <PublicText>Could not check available slots.</PublicText>
+  if (availability === undefined) message = <PublicText>Checking available slots…</PublicText>
+  else if (availability?.remaining_slots > 0) message = <PublicText values={{ count: availability.remaining_slots }}>{'Slots remaining: {count}'}</PublicText>
+  else if (availability?.code === 'CAPACITY_FULL') message = <PublicText>No slots remaining for this date.</PublicText>
+  else if (availability?.remaining_slots === 0) message = <PublicText>Booking is unavailable for this date.</PublicText>
+
+  return <span role="status">{message}</span>
+}
+
 // One devotee line for a pooja or special pooja; prefilled from the signed-in profile or a saved family member.
-function AddForm({ option, me, family, stars, onAdd, onCancel, busy, error }) {
+function AddForm({ listingSlug, option, me, family, stars, onAdd, onCancel, busy, error }) {
   const self = { name: me?.name || '', star: me?.default_ritual_details?.star_value || '' }
   const [who, setWho] = useState(me ? 'me' : 'other')
   const [devotee, setDevotee] = useState(self.name)
   const [star, setStar] = useState(self.star)
   const [date, setDate] = useState(option.item_type === 'special_pooja' ? option.occurrence.date : earliestDate(option))
   const [quantity, setQuantity] = useState(1)
+  const availabilityPath = option.item_type === 'pooja' && date
+    ? `listings/${encodeURIComponent(listingSlug)}/availability?${new URLSearchParams({ item: option.uuid, date })}`
+    : null
+  const quantityHint = availabilityPath && <RemainingSlots key={availabilityPath} path={availabilityPath}/>
   const choices = prasadamChoices(option)
   const [prasadam, setPrasadam] = useState(choices[0][0])
-  const [address, setAddress] = useState({ recipient_name: self.name, mobile: localMobile(me?.mobile_e164), address: '', pincode: '' })
   const [repeat, setRepeat] = useState(false), [frequency, setFrequency] = useState('weekly'), [count, setCount] = useState(4)
   const canRepeat = option.item_type === 'pooja' && !option.is_live
   const dates = repeat && date ? recurringDates(date, frequency, Number(count) || 2) : []
@@ -106,7 +162,7 @@ function AddForm({ option, me, family, stars, onAdd, onCancel, busy, error }) {
     if (value === 'me') { setDevotee(self.name); setStar(self.star) } else if (member) { setDevotee(member.name); setStar(member.star_value || '') } else { setDevotee(''); setStar('') }
   }
   const chip = (value, label) => <button type="button" key={value} onClick={() => choose(value)} aria-pressed={who === value} className={`rounded-full border px-3 py-1 text-sm ${who === value ? 'border-saffron-600 bg-saffron-50 font-semibold text-saffron-700' : 'border-brown-200'}`}>{label}</button>
-  return <form onSubmit={event => { event.preventDefault(); onAdd({ who, devotee_name: devotee.trim(), star_value: star, service_date: date, quantity: Number(quantity), prasadam: prasadam === 'home_delivery' ? { method: prasadam, ...address, mobile: `+91${localMobile(address.mobile)}` } : { method: prasadam }, recurrence: repeat ? { frequency, count: Number(count) } : null, dates }) }} className="mt-4 space-y-4 border-t pt-4">
+  return <form onSubmit={event => { event.preventDefault(); onAdd({ who, devotee_name: devotee.trim(), star_value: star, service_date: date, quantity: Number(quantity), prasadam: { method: prasadam }, recurrence: repeat ? { frequency, count: Number(count) } : null, dates }) }} className="mt-4 space-y-4 border-t pt-4">
     <div><p className="text-sm font-semibold"><PublicText>Who is this pooja for?</PublicText></p><div className="mt-2 flex flex-wrap gap-2">{chip('me', `Me${self.name ? ` (${self.name})` : ''}`)}{family.map(row => chip(row.uuid, row.name))}{chip('other', 'Someone else')}</div></div>
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label={<PublicText>Devotee name</PublicText>}><Input value={devotee} onChange={event => setDevotee(event.target.value)} maxLength={160} required placeholder="Name for the sankalpam"/></Field>
@@ -115,14 +171,10 @@ function AddForm({ option, me, family, stars, onAdd, onCancel, busy, error }) {
         ? <Field label="Date"><p className="input bg-brown-50">{option.occurrence.date} · {option.occurrence.start_time?.slice(0, 5)}</p></Field>
         : <Field label={<PublicText>Pooja date</PublicText>} hint={option.is_live ? 'Live pooja: today only, until its end time.' : `Book at least ${option.lead_time_hours || 0} hours ahead; tomorrow closes at 7:30 PM.`}><Input type="date" min={earliestDate(option)} max={option.is_live ? indiaDate() : undefined} value={date} onChange={event => setDate(event.target.value)} required/></Field>}
       <Field label="Prasadam"><select className="input" value={prasadam} onChange={event => setPrasadam(event.target.value)}>{choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
-      <Field label={<PublicText>Quantity</PublicText>}><Input type="number" min="1" max="20" value={quantity} onChange={event => setQuantity(event.target.value)} required/></Field>
+      <Field label={<PublicText>Quantity</PublicText>} hint={quantityHint}><Input type="number" min="1" max="20" value={quantity} onChange={event => setQuantity(event.target.value)} required/></Field>
     </div>
-    {prasadam === 'home_delivery' && <fieldset className="grid gap-3 rounded-xl border border-brown-100 p-4 sm:grid-cols-2"><legend className="px-1 text-sm font-semibold"><PublicText>Delivery address</PublicText></legend>
-      <Field label="Recipient name"><Input value={address.recipient_name} onChange={e => setAddress(a => ({ ...a, recipient_name: e.target.value }))} maxLength={160} required/></Field>
-      <Field label={<PublicText>Mobile number</PublicText>}><Input value={address.mobile} onChange={e => setAddress(a => ({ ...a, mobile: e.target.value.replace(/\D/g, '').slice(0, 10) }))} inputMode="tel" pattern="[0-9]{10}" required placeholder="98765 43210"/></Field>
-      <Field label="Address" className="sm:col-span-2"><textarea className="input" rows={2} value={address.address} onChange={e => setAddress(a => ({ ...a, address: e.target.value }))} maxLength={500} required/></Field>
-      <Field label="Pincode"><Input value={address.pincode} onChange={e => setAddress(a => ({ ...a, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))} inputMode="numeric" pattern="[0-9]{6}" required/></Field>
-      <p className="self-end text-xs text-brown-500">{option.prasadam_details?.home_delivery?.pincodes?.length ? `Delivers to ${option.prasadam_details.home_delivery.pincodes.length} pincode(s); we check yours before payment.` : 'Delivery availability is confirmed before payment.'}</p></fieldset>}
+    {prasadam === 'home_delivery' ? <p className="text-xs text-brown-500"><PublicText>We will ask for the delivery address and pincode at checkout.</PublicText></p>
+      : !option.prasadam_details?.home_delivery?.enabled && <p className="text-xs text-brown-500"><PublicText>Post / courier delivery is not offered for this pooja.</PublicText></p>}
     {canRepeat && <div className="rounded-xl border border-brown-100 p-4"><label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={repeat} onChange={e => setRepeat(e.target.checked)}/><PublicText>Repeat this pooja (pay in advance for all dates)</PublicText></label>
       {repeat && <><div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label="How often"><select className="input" value={frequency} onChange={e => setFrequency(e.target.value)}>{FREQUENCIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field><Field label="Number of times" hint="2 to 12, first date included"><Input type="number" min="2" max="12" value={count} onChange={e => setCount(e.target.value)} required/></Field></div>
       <p className="mt-2 text-xs text-brown-500">Dates: {dates.join(', ')}</p></>}</div>}
@@ -153,6 +205,12 @@ export function Phase1Checkout({ mode = 'booking' }) {
   const [donation, setDonation] = useState({ purpose: requested, amount: '', name: '' })
   const [contact, setContact] = useState({ name: '', mobile: '', email: '' })
   const [otp, setOtp] = useState({ challenge: null, code: '' })
+  // Delivery goes to the devotee entered above, so only the address and an optional second number are asked.
+  const [shipping, setShipping] = useState({ address: '', pincode: '', hasAlternate: false, alternate_mobile: '' })
+  const [addressHistory, setAddressHistory] = useState(null)
+  const [checkoutErrors, setCheckoutErrors] = useState({})
+  const contactForm = useRef(null)
+  const focusCheckoutError = useRef(false)
   const [resendSeconds, setResendSeconds] = useState(0)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -160,16 +218,51 @@ export function Phase1Checkout({ mode = 'booking' }) {
   const options = useMemo(() => {
     if (mode === 'donation') return (listing?.donation_purposes || []).map(row => ({ ...row, item_type: 'donation', target_uuid: row.uuid }))
     const poojas = (listing?.poojas || []).filter(row => row.booking_mode === 'online').map(row => ({ ...row, item_type: 'pooja', target_uuid: row.uuid }))
-    const specials = (listing?.events || []).filter(row => row.registration_mode === 'paid_booking').flatMap(event => (event.occurrences || []).filter(occurrence => occurrence.status === 'scheduled').map(occurrence => ({ ...event, uuid: occurrence.uuid, target_uuid: occurrence.uuid, item_type: 'special_pooja', occurrence, name_en: `${event.name_en} — ${occurrence.date}` })))
+    const specials = (listing?.events || []).filter(row => row.registration_mode === 'paid_booking').flatMap(event => (event.occurrences || []).filter(occurrence => occurrence.status === 'scheduled').map(occurrence => ({ ...event, uuid: occurrence.uuid, target_uuid: occurrence.uuid, item_type: 'special_pooja', event_uuid: event.uuid, occurrence, name_en: `${event.name_en} — ${occurrence.date}` })))
     return [...poojas, ...specials]
   }, [listing, mode])
   const visible = options.filter(row => !query || `${row.name_en} ${row.name_ml || ''}`.toLowerCase().includes(query.toLowerCase())
     || row.original_name_en?.toLowerCase().includes(query.toLowerCase()))
   const total = cart.reduce((sum, row) => sum + row.amount, 0)
+  const needsAddress = cart.some(row => row.delivery)
+  const alternate = shipping.hasAlternate ? shipping.alternate_mobile : ''
+  const orderItems = () => cart.map(({ item }) => item.prasadam?.method === 'home_delivery'
+    ? { ...item, prasadam: { method: 'home_delivery', recipient_name: contact.name.trim(), mobile: `+91${localMobile(contact.mobile)}`, address: shipping.address, pincode: shipping.pincode, ...(alternate ? { alternate_mobile: `+91${localMobile(alternate)}` } : {}) } } : item)
   const verified = isVerifiedUser(me)
+  const addressOwner = verified ? me.uuid : null
   const mobileOptional = verified && !me?.mobile_verified_at
   const labels = mode === 'booking' ? ['Pooja Details', 'Devotee Information', 'Verify Mobile', 'Payment'] : STEPS[mode]
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'smooth' }) }, [step])
+  useEffect(() => {
+    if (step !== 2 || busy || !focusCheckoutError.current) return
+    focusCheckoutError.current = false
+    const field = contactForm.current?.querySelector('[aria-invalid="true"]:not(:disabled)')
+    field?.focus({ preventScroll: true })
+    field?.scrollIntoView({ block: 'center' })
+  }, [step, busy, checkoutErrors])
+  useEffect(() => {
+    if (step !== 2 || !needsAddress || !addressOwner || addressHistory?.owner === addressOwner) return
+    let active = true
+    apiCollection('me/bookings', clientApi).then(bookings => {
+      const addresses = new Map()
+      for (const booking of bookings) {
+        if (!['confirmed', 'completed'].includes(booking.status)) continue
+        for (const item of booking.items || []) {
+          const delivery = item.prasadam_snapshot
+          if (delivery?.method !== 'home_delivery' || typeof delivery.address !== 'string') continue
+          const address = delivery.address.trim()
+          const pincode = String(delivery.pincode ?? '').trim()
+          if (!address || address.length > 500 || !/^[0-9]{6}$/.test(pincode)) continue
+          const key = JSON.stringify([address, pincode])
+          if (!addresses.has(key)) addresses.set(key, { address, pincode })
+        }
+      }
+      if (active) setAddressHistory({ owner: addressOwner, addresses: [...addresses.values()] })
+    }).catch(() => {
+      if (active) setAddressHistory({ owner: addressOwner, addresses: [], failed: true })
+    })
+    return () => { active = false }
+  }, [step, needsAddress, addressOwner, addressHistory])
   useEffect(() => {
     const dialog = selectionDialog.current
     if (showSelection && dialog && !dialog.open) dialog.showModal()
@@ -229,6 +322,18 @@ export function Phase1Checkout({ mode = 'booking' }) {
     }
   }, [slug, mode, requested, resumeCode])
 
+  // A shared link (?pooja=<code or uuid>) opens that pooja's booking form, e.g. from a festival website.
+  const linked = useRef(false)
+  useEffect(() => {
+    if (mode !== 'booking' || !requested || linked.current || !options.length) return
+    linked.current = true
+    const wanted = requested.toLowerCase()
+    const match = options.find(row => row.uuid === requested || row.event_uuid === requested || row.code?.toLowerCase() === wanted)
+    if (!match) { setEditing(''); setError('That pooja is not open for online booking. Choose another below.'); return }
+    setEditing(match.uuid)
+    window.setTimeout(() => document.getElementById(`pooja-${match.uuid}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
+  }, [mode, requested, options])
+
   async function addToCart(option, line) {
     setBusy(true); setError('')
     const item = { item_type: option.item_type, target_uuid: option.target_uuid, quantity: line.quantity, devotee_name: line.devotee_name, star_kind: line.star_value ? 'nakshatra' : '', star_value: line.star_value, prasadam: line.prasadam, ...(option.item_type === 'pooja' ? { service_date: line.service_date } : {}), ...(line.recurrence ? { recurrence: line.recurrence } : {}) }
@@ -246,7 +351,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
         const default_ritual_details = { ...(me.default_ritual_details || {}), star_kind: 'nakshatra', star_value: line.star_value }
         clientApi('me', { method: 'PATCH', body: { default_ritual_details } }).then(setMe).catch(() => null)
       }
-    } catch (err) { setError(err.message) } finally { setBusy(false) }
+    } catch (err) { setError(bookingErrorMessage(err)) } finally { setBusy(false) }
   }
 
   function continueFromChoice(event) {
@@ -261,10 +366,80 @@ export function Phase1Checkout({ mode = 'booking' }) {
     setStep(2)
   }
 
+  function showCheckoutError(err) {
+    const fieldErrors = {}
+    const general = []
+    for (const { field, message } of checkoutMessages(err.fields)) {
+      if (mode === 'booking' && field && contactForm.current?.elements.namedItem(field)) {
+        fieldErrors[field] ||= message
+      } else {
+        general.push(message)
+      }
+    }
+    reportCheckoutFields(fieldErrors)
+    setError(general.join(' ') || (Object.keys(fieldErrors).length ? '' : err.message))
+  }
+
+  function reportCheckoutFields(errors) {
+    focusCheckoutError.current = Boolean(Object.keys(errors).length)
+    setCheckoutErrors(errors)
+  }
+
+  function checkoutField(name) {
+    return {
+      name,
+      'aria-invalid': checkoutErrors[name] ? true : undefined,
+      'aria-describedby': checkoutErrors[name] ? `checkout-error-${name}` : undefined,
+      style: checkoutErrors[name] ? { borderColor: '#dc2626' } : undefined,
+      onInput: () => {
+        if (!checkoutErrors[name]) return
+        setCheckoutErrors(previous => {
+          const next = { ...previous }
+          delete next[name]
+          return next
+        })
+      },
+    }
+  }
+
+  function checkoutFieldMessage(name) {
+    return checkoutErrors[name] && <p id={`checkout-error-${name}`} role="alert" className="mt-1 text-sm font-medium text-red-700">{checkoutErrors[name]}</p>
+  }
+
   async function continueFromContact(event) {
     event.preventDefault(); setError('')
     if (busy) return
-    if (localMobile(contact.mobile).length !== 10 && !(mobileOptional && !contact.mobile)) return setError('Enter a 10-digit mobile number.')
+    setCheckoutErrors({})
+    if (mode === 'booking') {
+      const errors = {}
+      if (!contact.name.trim()) errors.name = 'Enter your name.'
+      if (event.currentTarget.elements.namedItem('email')?.validity.typeMismatch) errors.email = 'Enter a valid email address.'
+      if (needsAddress) {
+        if (!shipping.address.trim()) errors.address = 'Enter the full delivery address.'
+        if (!/^[0-9]{6}$/.test(shipping.pincode)) {
+          errors.pincode = 'Enter a 6-digit PIN code.'
+        } else {
+          const unavailable = cart.find(row => row.delivery && rejectsDeliveryPin(
+            options.find(option => option.target_uuid === row.item.target_uuid),
+            shipping.pincode,
+          ))
+          if (unavailable) errors.pincode = `Prasadam delivery for ${unavailable.name} is unavailable at PIN code ${shipping.pincode}. Choose another delivery address.`
+        }
+        if (shipping.hasAlternate && localMobile(alternate).length !== 10) errors.alternate_mobile = 'Enter a 10-digit alternate mobile number, or untick the box.'
+      }
+      if ((needsAddress || !mobileOptional || contact.mobile) && localMobile(contact.mobile).length !== 10) {
+        errors.mobile = needsAddress ? 'Enter a 10-digit mobile number for delivery.' : 'Enter a 10-digit mobile number.'
+      }
+      if (Object.keys(errors).length) return reportCheckoutFields(errors)
+    }
+    const mobileRequired = needsAddress || !mobileOptional || Boolean(contact.mobile)
+    if (mode !== 'booking' && mobileRequired && localMobile(contact.mobile).length !== 10) return setError('Enter a 10-digit mobile number.')
+    if (needsAddress) {
+      // Confirm the temple delivers to this pincode before sending an OTP or taking payment.
+      setBusy(true)
+      try { await clientApi('bookings/quote', { method: 'POST', auth: false, body: { listing_uuid: listing.uuid, items: orderItems() } }) }
+      catch (err) { return showCheckoutError(err) } finally { setBusy(false) }
+    }
     if (verified) return setStep(4)
     if (mode === 'booking' && !await sendOtp()) return
     setStep(3)
@@ -281,7 +456,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
       setOtp({ challenge: result, code: result.debug_otp || '' })
       if (mode === 'booking') setResendSeconds(30)
       return true
-    } catch (err) { setError(err.message) } finally { setBusy(false) }
+    } catch (err) { setError(bookingErrorMessage(err)) } finally { setBusy(false) }
   }
 
   async function verifyOtp(event) {
@@ -289,7 +464,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
     try {
       const result = await clientApi('auth/otp/verify', { method: 'POST', auth: false, body: { identifier: otp.challenge.identifier, challenge_uuid: otp.challenge.challenge_uuid, otp: otp.code, profile: { name: contact.name, ...(contact.email ? { email: contact.email } : {}) } } })
       saveAuth(result); applyProfile(result.user); setStep(4)
-    } catch (err) { setError(err.message) } finally { setBusy(false) }
+    } catch (err) { setError(bookingErrorMessage(err)) } finally { setBusy(false) }
   }
 
   async function pay(booking) {
@@ -310,16 +485,16 @@ export function Phase1Checkout({ mode = 'booking' }) {
       idempotency.current ||= crypto.randomUUID()
       const booking = await clientApi('bookings', {
         method: 'POST', headers: { 'Idempotency-Key': idempotency.current, 'X-Client': 'web' },
-        body: { listing_uuid: listing.uuid, contact_name: contact.name, contact_email: contact.email, ...(mobileOptional && contact.mobile ? { contact_mobile: `+91${localMobile(contact.mobile)}` } : {}), items: cart.map(row => row.item) },
+        body: { listing_uuid: listing.uuid, contact_name: contact.name, contact_email: contact.email, ...(mobileOptional && contact.mobile ? { contact_mobile: `+91${localMobile(contact.mobile)}` } : {}), items: orderItems() },
       })
       setPending(booking)
       await pay(booking)
-    } catch (err) { setError(err.message) } finally { setBusy(false) }
+    } catch (err) { setError(bookingErrorMessage(err)) } finally { setBusy(false) }
   }
 
   async function resumePayment() {
     setBusy(true); setError('')
-    try { await pay(pending) } catch (err) { setError(err.message) } finally { setBusy(false) }
+    try { await pay(pending) } catch (err) { setError(bookingErrorMessage(err)) } finally { setBusy(false) }
   }
 
   const alert = error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>
@@ -335,11 +510,11 @@ export function Phase1Checkout({ mode = 'booking' }) {
       <section className={styles.section}><h2><PublicText>Available Poojas</PublicText></h2><Input placeholder="Search pooja name" value={query} onChange={event => setQuery(event.target.value)} aria-label="Search poojas"/>
         <p className={`${styles.hint} mt-3`}>Showing {visible.length} of {options.length} poojas</p>
       {!options.length && <p className="py-5 text-sm text-brown-500"><PublicText>Online booking is not available for this listing yet.</PublicText></p>}
-      {visible.map(option => <article key={option.uuid} className={`${styles.poojaCard} ${editing === option.uuid ? 'ring-2 ring-saffron-300' : ''}`}>
+      {visible.map(option => <article key={option.uuid} id={`pooja-${option.uuid}`} className={`${styles.poojaCard} ${editing === option.uuid ? 'ring-2 ring-saffron-300' : ''}`}>
         <div className={styles.poojaHeader}><div><h3>{option.name_en}</h3>{option.name_ml && (!option.original_name_en || option.name_ml !== option.name_en) && <p className="text-sm text-brown-500">{option.name_ml}</p>}
           <div className="mt-2 flex flex-wrap gap-2 text-xs">{option.is_live && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">Live today</span>}{option.item_type === 'special_pooja' && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-blue-800">Special pooja</span>}{option.lead_time_hours > 0 && !option.is_live && <span className="rounded-full bg-brown-100 px-2 py-0.5">Book {option.lead_time_hours}h ahead</span>}</div></div>
           <div className="text-right"><p className={styles.price}>{money(option.price)}</p>{editing !== option.uuid && <button type="button" disabled={busy} className="btn-g mt-2" onClick={() => { setEditing(option.uuid); setError('') }}>+ Add</button>}</div></div>
-        {editing === option.uuid && <AddForm option={option} me={me} family={family} stars={stars} busy={busy} error={error} onAdd={line => addToCart(option, line)} onCancel={() => { setEditing(''); setError('') }}/>}
+        {editing === option.uuid && <AddForm listingSlug={slug} option={option} me={me} family={family} stars={stars} busy={busy} error={error} onAdd={line => addToCart(option, line)} onCancel={() => { setEditing(''); setError('') }}/>}
       </article>)}
       {!editing && !showSelection && alert}</section>
       {cart.length > 0 && <button type="button" className={styles.summaryBar} aria-haspopup="dialog" aria-controls="selected-poojas-dialog" aria-expanded={showSelection} onClick={() => setShowSelection(true)}>
@@ -365,12 +540,36 @@ export function Phase1Checkout({ mode = 'booking' }) {
       {alert}<button className="btn-p w-full">Continue · {money(donation.amount)}</button>
     </form>}
 
-    {step === 2 && <form onSubmit={continueFromContact} className={mode === 'booking' ? `${styles.section} ${styles.formCard} space-y-4` : 'card mt-6 space-y-4 p-6'}>
+    {step === 2 && <form ref={contactForm} noValidate={mode === 'booking'} onSubmit={continueFromContact} className={mode === 'booking' ? `${styles.section} ${styles.formCard} space-y-4` : 'card mt-6 space-y-4 p-6'}>
       <h2 className="text-xl font-semibold">{mode === 'booking' ? 'Devotee Information' : 'Contact details'}</h2>
       <p className="text-sm text-brown-500"><PublicText>Your receipt and booking updates go to this contact.</PublicText></p>
-      <Field label={<PublicText>Your name</PublicText>}><Input value={contact.name} onChange={event => setContact(value => ({ ...value, name: event.target.value }))} maxLength={160} disabled={busy} required/></Field>
-      <Field label={mobileOptional ? 'Mobile number (optional)' : 'Mobile number'} hint={me?.mobile_verified_at ? 'Verified with OTP' : mobileOptional ? 'Signed in with Google. Add a number for WhatsApp/SMS booking updates.' : 'We will send an OTP to verify this number.'}><div className="flex"><span className="input w-16 shrink-0 rounded-r-none bg-brown-50 text-center">+91</span><Input value={contact.mobile} onChange={event => setContact(value => ({ ...value, mobile: event.target.value.replace(/\D/g, '').slice(0, 10) }))} inputMode="tel" disabled={Boolean(me?.mobile_verified_at) || busy} required={!mobileOptional} placeholder="98765 43210"/></div></Field>
-      {(mode !== 'booking' || !me) && <Field label={<PublicText>Email</PublicText>} hint="Optional, for the receipt"><Input type="email" value={contact.email} onChange={event => setContact(value => ({ ...value, email: event.target.value }))} disabled={busy}/></Field>}
+      <Field label={<PublicText>Your name</PublicText>}><Input {...checkoutField('name')} value={contact.name} onChange={event => setContact(value => ({ ...value, name: event.target.value }))} maxLength={160} disabled={busy} required/>{checkoutFieldMessage('name')}</Field>
+      <Field label={mobileOptional && !needsAddress ? 'Mobile number (optional)' : 'Mobile number'} hint={me?.mobile_verified_at ? 'Verified with OTP' : mobileOptional ? 'Signed in with Google. Add a number for WhatsApp/SMS booking updates.' : 'We will send an OTP to verify this number.'}><div className="flex"><span className="input w-16 shrink-0 rounded-r-none bg-brown-50 text-center">+91</span><Input {...checkoutField('mobile')} value={contact.mobile} onChange={event => setContact(value => ({ ...value, mobile: event.target.value.replace(/\D/g, '').slice(0, 10) }))} inputMode="tel" disabled={Boolean(me?.mobile_verified_at) || busy} required={!mobileOptional || needsAddress} placeholder="98765 43210"/></div>{checkoutFieldMessage('mobile')}</Field>
+      {(mode !== 'booking' || !me) && <Field label={<PublicText>Email</PublicText>} hint="Optional, for the receipt"><Input {...checkoutField('email')} type="email" value={contact.email} onChange={event => setContact(value => ({ ...value, email: event.target.value }))} disabled={busy}/>{checkoutFieldMessage('email')}</Field>}
+      {needsAddress && <fieldset className="grid gap-3 rounded-xl border border-brown-100 p-4 sm:grid-cols-2"><legend className="px-1 text-sm font-semibold"><PublicText>Prasadam delivery address</PublicText></legend>
+        {addressOwner && addressHistory?.owner === addressOwner && addressHistory.addresses.length > 0 && (
+          <Field label="Delivery address" hint="Choose a previous address and edit the fields below, or enter a new address." className="sm:col-span-2">
+            <select className="input" value={shipping.selectedAddress ?? ''} onChange={event => {
+              const selectedAddress = event.target.value
+              const previous = selectedAddress === '' ? null : addressHistory.addresses[Number(selectedAddress)]
+              setShipping({ selectedAddress, address: previous?.address ?? '', pincode: previous?.pincode ?? '', hasAlternate: false, alternate_mobile: '' })
+              setCheckoutErrors(previous => Object.fromEntries(Object.entries(previous).filter(([name]) => !['address', 'pincode', 'alternate_mobile'].includes(name))))
+            }} disabled={busy}>
+              <option value="">Enter a new address</option>
+              {addressHistory.addresses.map(({ address, pincode }, index) => (
+                <option key={index} value={index}>{address.replace(/\s+/g, ' ')} · {pincode}</option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {addressOwner && addressHistory?.owner === addressOwner && addressHistory.failed && (
+          <p className="text-sm text-brown-500 sm:col-span-2">Previous addresses could not be loaded. Enter your address below.</p>
+        )}
+        <Field label="Full address" className="sm:col-span-2"><textarea {...checkoutField('address')} className="input" rows={3} value={shipping.address} onChange={e => setShipping(a => ({ ...a, address: e.target.value }))} maxLength={500} placeholder="House name, street, post office, district" disabled={busy} required/>{checkoutFieldMessage('address')}</Field>
+        <Field label="PIN code"><Input {...checkoutField('pincode')} value={shipping.pincode} onChange={e => setShipping(a => ({ ...a, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))} inputMode="numeric" pattern="[0-9]{6}" disabled={busy} required/>{checkoutFieldMessage('pincode')}</Field>
+        <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={shipping.hasAlternate} onChange={e => { setShipping(a => ({ ...a, hasAlternate: e.target.checked })); checkoutField('alternate_mobile').onInput() }} disabled={busy}/><PublicText>Add an alternate mobile number</PublicText></label>
+        {shipping.hasAlternate && <Field label="Alternate mobile number"><Input {...checkoutField('alternate_mobile')} value={shipping.alternate_mobile} onChange={e => setShipping(a => ({ ...a, alternate_mobile: e.target.value.replace(/\D/g, '').slice(0, 10) }))} inputMode="tel" pattern="[0-9]{10}" disabled={busy} required/>{checkoutFieldMessage('alternate_mobile')}</Field>}
+      </fieldset>}
       {mode === 'booking' && <div><h2><PublicText>Order Summary</PublicText></h2><div className="flex justify-between text-sm"><span>Poojas ({cart.length})</span><span>{money(total)}</span></div><div className={styles.total}><span><PublicText>Total</PublicText></span><span>{money(total)}</span></div></div>}
       {alert}<div className="flex gap-2"><button type="button" disabled={busy} className="btn-g flex-1" onClick={() => setStep(1)}><PublicText>Back</PublicText></button><button disabled={busy} className="btn-p flex-1">{mode === 'booking' && !verified ? (busy ? 'Sending OTP…' : 'Send OTP & continue') : 'Continue'}</button></div>
     </form>}
@@ -393,6 +592,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
       <div className="flex justify-between border-t pt-3 text-lg font-semibold"><span><PublicText>Total</PublicText></span><span>{money(total)}</span></div>
       <p className="text-xs text-brown-500">TempleAddress convenience fee ₹0. Razorpay may add a payment-method charge, shown in its secure window before you pay.</p>
       <p className="text-sm">{[contact.name, contact.mobile && `+91 ${contact.mobile}`, contact.email].filter(Boolean).join(' · ')}</p>
+      {needsAddress && <p className="text-sm"><b>Prasadam by post / courier to:</b> {contact.name}, {shipping.address} - {shipping.pincode} · +91 {contact.mobile}{alternate ? ` / +91 ${alternate}` : ''}</p>}
       {alert}
       <div className="flex gap-2"><button type="button" className="btn-g flex-1" onClick={() => setStep(2)}><PublicText>Back</PublicText></button><button onClick={confirmAndPay} disabled={busy} className="btn-p flex-1">{busy ? 'Opening Razorpay…' : `Pay ${money(total)}`}</button></div>
     </section>}
