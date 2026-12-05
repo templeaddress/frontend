@@ -1,4 +1,5 @@
 'use client'
+import { VendorSpecialPoojas } from './SpecialPoojaManager'
 
 // Vendor portal (BRD 2.9-2.12): one shell for temple committees (/vendor), festival committees (/festival-admin) and
 // service providers (/service-admin). Access follows the signed-in user's active listing memberships; every API
@@ -141,7 +142,7 @@ export function VendorSettings() {
 
 export function VendorPoojas() {
   const { listing, manage } = useVendor()
-  return <Page><VendorManageOnly manage={manage}><VendorCatalogue listing={listing} kind={listing.listing_type === 'service' ? 'service-offerings' : 'poojas'}/></VendorManageOnly></Page>
+  return <Page><VendorManageOnly manage={manage}><VendorCatalogue listing={listing} kind={listing.listing_type === 'service' ? 'service-offerings' : 'poojas'}/><VendorSpecialPoojas listing={listing}/></VendorManageOnly></Page>
 }
 export function VendorEditor() {
   const { listing, manage } = useVendor()
