@@ -1,4 +1,5 @@
 'use client'
+import PoojaImport from './PoojaImport'
 import { useState } from 'react'
 import { Field, Input } from '@/components/ui'
 import { clientApi } from '@/lib/client-api'
@@ -43,7 +44,7 @@ export default function VendorCatalogue({ listing, kind }) {
   async function changeBlocked(work) {
     await action.run(async () => { await work(); setBlocked(await clientApi(`${root}/${id(editing)}/blocked-dates`)) }, 'Blocked dates updated.')
   }
-  return <><VendorHeading title={service ? 'Services' : pooja ? listing.listing_type === 'festival' ? 'Festival offerings' : 'Poojas & prices' : 'Donation purposes'} text={service ? 'Indicative charges and duration. Customers pay the provider directly.' : 'Manage the catalogue used for new bookings. Existing records retain their snapshots.'} action={<button className="btn-p" disabled={action.busy} onClick={() => open(null)}>Add {label}</button>}/><VendorLoad state={state}/><StaffNotice error={action.error}/><StaffNotice>{action.notice}</StaffNotice>
+  return <><VendorHeading title={service ? 'Services' : pooja ? listing.listing_type === 'festival' ? 'Festival offerings' : 'Poojas & prices' : 'Donation purposes'} text={service ? 'Indicative charges and duration. Customers pay the provider directly.' : 'Manage the catalogue used for new bookings. Existing records retain their snapshots.'} action={<button className="btn-p" disabled={action.busy} onClick={() => open(null)}>Add {label}</button>}/>{pooja && <PoojaImport key={listing.uuid} listing={listing} reload={state.reload}/>}<VendorLoad state={state}/><StaffNotice error={action.error}/><StaffNotice>{action.notice}</StaffNotice>
     <VendorTable head={['Code / ID', 'Name', service ? 'Charge' : 'Amount', service ? 'Duration' : 'Booking', 'Status', '']}>
       {state.data?.map(row => <tr key={id(row)}><td className="td text-xs">{row.code || row.id}</td><td className="td font-semibold">{row.name_en}<small className="block font-normal text-brown-500">{row.name_ml}</small></td><td className="td">{service ? row.indicative_price_text || (row.indicative_price_amount != null ? money(row.indicative_price_amount) : 'Contact provider') : money(pooja ? row.price : row.suggested_amount)}</td><td className="td">{service ? row.duration_text : pooja ? `${titleCase(row.booking_mode)}${row.is_live ? ' · Live' : ''}` : 'Donation'}</td><td className="td"><StaffStatus value={row.is_active ? 'active' : 'disabled'}/></td><td className="td"><button className="btn-g !py-1.5" disabled={action.busy} onClick={() => open(row)}>Edit</button></td></tr>)}{!state.data?.length && <StaffEmpty columns={6} loading={state.loading}/>}</VendorTable>
     {editing && <StaffModal wide title={`${id(editing) ? 'Edit' : 'Add'} ${label}`} onClose={() => { if (!action.busy) setEditing(null) }}><form className="grid grid-cols-1 gap-4 sm:grid-cols-2" onSubmit={save}>
