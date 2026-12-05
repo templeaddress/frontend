@@ -14,6 +14,7 @@ import { PublicShell } from '@/components/ui'
 import PublicText from '@/components/PublicText'
 import { listingPath, openingText } from '@/lib/catalogue'
 import { AppointmentPanel, ClaimPanel, SponsorPanel } from './ListingPhase2'
+import FestivalSponsorship from './FestivalSponsorship'
 
 import { useDemoPortals } from '@/components/DemoPortalGate'
 
@@ -212,6 +213,7 @@ export default function ListingDetailClient({ listing }) {
       </div>
 
       <aside className="space-y-4 lg:sticky lg:top-36 lg:self-start">
+        {listing.listing_type === 'festival' && <FestivalSponsorship key={listing.uuid} listing={listing}/>}
         <div className="card space-y-2 p-5">{canBook ? <Link className="btn-p w-full" href={`/book/${listing.slug}`}><PublicText>Book pooja</PublicText></Link> : <span className="btn-s w-full cursor-not-allowed"><PublicText>Booking currently unavailable</PublicText></span>}{canDonate ? <Link className="btn-g w-full" href={`/donate/${listing.slug}`}><PublicText>Donate</PublicText></Link> : <span className="btn-g w-full cursor-not-allowed opacity-60"><PublicText>Donations unavailable</PublicText></span>}<Link className="btn-wa w-full" href="/whatsapp"><MessageCircle size={16}/><PublicText>Ask on WhatsApp</PublicText></Link><p className="pt-2 text-xs text-brown-500"><PublicText>TempleAddress convenience fee is ₹0. Razorpay may show its processing charge inside checkout.</PublicText></p></div>
         {listing.listing_type === 'service' && <AppointmentPanel listing={listing}/>}
         <ContactPanel listing={listing}/>

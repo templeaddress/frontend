@@ -2,7 +2,7 @@
 
 // Festival committee field app: Malayalam-first, large touch targets, one-handed use, safe retries on weak networks.
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { clearCommitteeSession, committeeApi, headLabel, pendingKey, readCommitteeSession, rupees, saveCommitteeSession, settleKey } from '@/lib/committee-api'
+import { amountAfterHeadChange, clearCommitteeSession, clearFieldAttempt, committeeApi, fixedHeadAmount, headLabel, normalizeCommitteePhone, readCommitteeSession, rupees, saveCommitteeSession, submitField } from '@/lib/committee-api'
 
 const T = {
   title: ['ഫീൽഡ് കളക്ഷൻ', 'Field collection'],
@@ -14,6 +14,13 @@ const T = {
   collect: ['സംഭാവന', 'Collection'],
   handover: ['പണം ഏൽപ്പിക്കൽ', 'Hand over cash'],
   mine: ['എന്റെ കണക്ക്', 'My cash'],
+  materials: ['സാധനങ്ങൾ', 'Materials'],
+  sponsorship: ['സ്പോൺസർഷിപ്പ്', 'Sponsorship'],
+  material: ['സാധനം', 'Material'],
+  quantity: ['അളവ്', 'Quantity'],
+  item: ['പരിപാടി / പരസ്യം', 'Programme or advertisement'],
+  share: ['വിഹിതം', 'Share'],
+  sponsor: ['സ്പോൺസറുടെ പേര്', 'Sponsor name'],
   head: ['ഇനം / ദീപം', 'Item / Deepam'],
   amount: ['തുക', 'Amount'],
   tokenBook: ['ടോക്കൺ ബുക്ക്', 'Token book'],
@@ -40,6 +47,21 @@ const button = 'w-full rounded-xl bg-orange-700 px-4 py-4 text-lg font-semibold 
 
 function Field({ k, children }) {
   return <label className="block"><L k={k}/>{children}</label>
+}
+
+function fieldScope(context, bookUuid, operation) {
+  return `${context.member?.uuid || readCommitteeSession()?.member?.uuid}:${bookUuid}:${operation}`
+}
+
+function FieldSaveError({ error, scope, onAbandon }) {
+  if (!error) return null
+  return <div role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">
+    <p>{error}</p>
+    {error.startsWith('An earlier save is unconfirmed.') && <button type="button" className="mt-2 underline" onClick={() => {
+      clearFieldAttempt(scope)
+      onAbandon()
+    }}>Discard pending save</button>}
+  </div>
 }
 
 function Login({ onDone }) {
@@ -79,21 +101,19 @@ function CollectionForm({ context, bookUuid, onSaved }) {
   const [form, setForm] = useState({ token_book_code: firstToken?.code || '', receipt_no: '', head_uuid: firstToken?.default_head_uuid || '', amount: '', donor_name: '', donor_phone: '', payment_mode: 'cash' })
   const [state, setState] = useState({ busy: false, error: '', done: '' })
   const heads = context.heads
+  const fixedAmount = fixedHeadAmount(heads.find(row => row.uuid === form.head_uuid))
+  const scope = fieldScope(context, bookUuid, 'collection')
   const set = (name, value) => setForm(current => {
     const next = { ...current, [name]: value }
-    if (name === 'head_uuid') {
-      const head = heads.find(row => row.uuid === value)
-      if (head?.default_amount && !current.amount) next.amount = String(Number(head.default_amount))
-    }
+    if (name === 'head_uuid') next.amount = amountAfterHeadChange(current.amount, heads.find(row => row.uuid === value))
     return next
   })
   const submit = async (event) => {
     event.preventDefault()
     setState({ busy: true, error: '', done: '' })
     try {
-      const phone = form.donor_phone ? (form.donor_phone.startsWith('+') ? form.donor_phone : `+91${form.donor_phone.replace(/\D/g, '')}`) : ''
-      const data = await committeeApi(`books/${bookUuid}/field/collections`, { method: 'POST', idempotencyKey: pendingKey('collection'), body: { ...form, donor_phone: phone, head_uuid: form.head_uuid || null } })
-      settleKey('collection')
+      const body = { ...form, amount: fixedAmount || form.amount, donor_phone: normalizeCommitteePhone(form.donor_phone), head_uuid: form.head_uuid || null }
+      const data = await submitField(scope, `books/${bookUuid}/field/collections`, body)
       setState({ busy: false, error: '', done: `${data.number} · ${rupees(data.amount)}` })
       setForm(current => ({ ...current, receipt_no: current.receipt_no && /^\d+$/.test(current.receipt_no) ? String(Number(current.receipt_no) + 1) : '', amount: '', donor_name: '', donor_phone: '' }))
       onSaved?.()
@@ -107,28 +127,31 @@ function CollectionForm({ context, bookUuid, onSaved }) {
     <Field k="receipt"><input className={input} inputMode="numeric" value={form.receipt_no} onChange={e => set('receipt_no', e.target.value)}/></Field>
     <Field k="head"><select className={input} value={form.head_uuid} onChange={e => set('head_uuid', e.target.value)} required>
       <option value="">—</option>{heads.map(head => <option key={head.uuid} value={head.uuid}>{headLabel(head)}</option>)}</select></Field>
-    <Field k="amount"><input className={input} inputMode="decimal" required value={form.amount} onChange={e => set('amount', e.target.value)}/></Field>
+    <Field k="amount"><input className={input} inputMode="decimal" required readOnly={Boolean(fixedAmount)} value={fixedAmount || form.amount} onChange={e => set('amount', e.target.value)}/>
+      {fixedAmount && <span className="text-xs text-stone-600">നിശ്ചിത തുക · Fixed price replaces any amount typed.</span>}
+    </Field>
     <Field k="donor"><input className={input} value={form.donor_name} onChange={e => set('donor_name', e.target.value)}/></Field>
     <Field k="phone"><input className={input} inputMode="tel" value={form.donor_phone} onChange={e => set('donor_phone', e.target.value)}/></Field>
     <Field k="mode"><select className={input} value={form.payment_mode} onChange={e => set('payment_mode', e.target.value)}>
       <option value="cash">പണം · Cash</option><option value="upi">UPI</option><option value="bank">ബാങ്ക് · Bank</option><option value="cheque">ചെക്ക് · Cheque</option></select></Field>
     <button className={button} disabled={state.busy}><L k="save"/></button>
     {state.done ? <p className="rounded-lg bg-green-50 p-3 text-green-800" role="status">✓ {T.saved[0]} · {state.done}</p> : null}
-    {state.error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{state.error}</p> : null}
+    <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
   </form>
 }
 
 function HandoverForm({ context, bookUuid, onSaved }) {
   const [form, setForm] = useState({ token_book_code: context.token_books[0]?.code || '', receipt_start: '', receipt_end: '', declared_total: '', cash_amount: '', bank_amount: '', bank_reference: '', close_token_book: false })
   const [state, setState] = useState({ busy: false, error: '', done: '' })
+  const scope = fieldScope(context, bookUuid, 'remittance')
   const set = (name, value) => setForm(current => ({ ...current, [name]: value }))
   const submit = async (event) => {
     event.preventDefault()
     setState({ busy: true, error: '', done: '' })
     try {
       const body = { ...form, declared_total: form.declared_total || '0', cash_amount: form.cash_amount || '0', bank_amount: form.bank_amount || '0' }
-      const data = await committeeApi(`books/${bookUuid}/field/remittances`, { method: 'POST', idempotencyKey: pendingKey('remittance'), body })
-      settleKey('remittance')
+      const data = await submitField(scope, `books/${bookUuid}/field/remittances`, body)
+      setForm(current => ({ ...current, receipt_start: '', receipt_end: '', declared_total: '', cash_amount: '', bank_amount: '', bank_reference: '', close_token_book: false }))
       setState({ busy: false, error: '', done: `✓ ${T.saved[0]} · treasurer will confirm` + (data.mismatch ? ` · ⚠ ${rupees(data.recorded_total)} recorded vs ${rupees(data.declared_total)} in book` : '') })
       onSaved?.()
     } catch (error) {
@@ -149,7 +172,62 @@ function HandoverForm({ context, bookUuid, onSaved }) {
     <label className="flex items-center gap-3 rounded-xl border border-stone-300 p-3"><input type="checkbox" className="h-6 w-6" checked={form.close_token_book} onChange={e => set('close_token_book', e.target.checked)}/><L k="closeBook"/></label>
     <button className={button} disabled={state.busy}><L k="save"/></button>
     {state.done ? <p className="rounded-lg bg-amber-50 p-3" role="status">{state.done}</p> : null}
-    {state.error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{state.error}</p> : null}
+    <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
+  </form>
+}
+
+function FieldExtra({ mode, bookUuid, context }) {
+  const materials = mode === 'materials'
+  const [rows, setRows] = useState([])
+  const [selected, select] = useState('')
+  const [state, setState] = useState({ busy: false, error: '', done: '', link: '' })
+  const base = `books/${bookUuid}`
+  const scope = fieldScope(context, bookUuid, mode)
+  const item = rows.find(row => row.uuid === selected)
+  useEffect(() => {
+    let active = true
+    committeeApi(`${base}/${materials ? 'stock' : 'sponsorships'}`).then(data => {
+      if (active) setRows(data.filter(row => materials || (row.is_active && !row.sold_out)))
+    }, error => { if (active) setState(current => ({ ...current, error: error.message })) })
+    return () => { active = false }
+  }, [base, materials])
+
+  async function submit(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const values = Object.fromEntries(new FormData(form))
+    setState({ busy: true, error: '', done: '', link: '' })
+    try {
+      const body = materials
+        ? { ...values, kind: 'in', donor_phone: normalizeCommitteePhone(values.donor_phone) }
+        : { ...values, amount: values.amount || null, sponsor_phone: normalizeCommitteePhone(values.sponsor_phone) }
+      const saved = await submitField(scope, `${base}/${materials ? 'stock/movements' : 'pledges'}`, body)
+      form.reset()
+      select('')
+      setState({ busy: false, error: '', done: materials ? `${saved.item} · ${saved.quantity}` : saved.invoice.number, link: saved.invoice?.pay_url })
+      if (!materials) {
+        committeeApi(`${base}/sponsorships`).then(data => setRows(data.filter(row => row.is_active && !row.sold_out)), () => {})
+      }
+    } catch (error) {
+      setState({ busy: false, error: error.message, done: '', link: '' })
+    }
+  }
+  return <form onSubmit={submit} className="space-y-4">
+    <Field k={materials ? 'material' : 'item'}><select className={input} name="item_uuid" value={selected} onChange={event => select(event.target.value)} required>
+      <option value="">—</option>{rows.map(row => <option key={row.uuid} value={row.uuid}>{row.name_ml || row.name_en}{materials ? ` (${row.unit})` : ''}</option>)}
+    </select></Field>
+    {materials ? <Field k="quantity"><input className={input} name="quantity" inputMode="decimal" required/></Field> :
+      <Field k="share"><select className={input} name="share_percent" key={selected}>
+        {item?.free_full > 0 && <option value="100">100%</option>}
+        {item?.free_half > 0 && <option value="50">50%</option>}
+      </select></Field>}
+    {!materials && item?.price == null && selected && <Field k="amount"><input className={input} name="amount" inputMode="decimal" required/></Field>}
+    <Field k={materials ? 'donor' : 'sponsor'}><input className={input} name={materials ? 'donor_name' : 'sponsor_name'} required={!materials}/></Field>
+    <Field k="phone"><input className={input} name={materials ? 'donor_phone' : 'sponsor_phone'} inputMode="tel"/></Field>
+    <button className={button} disabled={state.busy || !selected}><L k="save"/></button>
+    {state.done && <p role="status">{T.saved[0]} · {state.done}</p>}
+    {state.link && <a className="underline" href={state.link}>പേയ്മെന്റ് ലിങ്ക് · Payment link</a>}
+    <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
   </form>
 }
 
@@ -172,9 +250,13 @@ export default function CommitteeField() {
   }, [session])
   const loadContext = useCallback(() => {
     if (!bookUuid) return
-    committeeApi(`books/${bookUuid}/field`).then(setContext).catch(err => setError(err.message))
+    committeeApi(`books/${bookUuid}/field`).then(data => setContext({ bookUuid, data })).catch(err => {
+      setError(err.message)
+      if (err.status === 401) setSession(null)
+    })
   }, [bookUuid])
   useEffect(loadContext, [loadContext])
+  const current = session && context?.bookUuid === bookUuid ? context.data : null
   const books = useMemo(() => committees.flatMap(row => row.books.filter(book => book.status === 'open')), [committees])
 
   const logout = async () => {
@@ -192,17 +274,18 @@ export default function CommitteeField() {
     {!session?.token ? <Login onDone={() => { setError(''); setSession(readCommitteeSession()) }}/> : <>
       {books.length > 1 ? <Field k="book"><select className={`${input} mb-4`} value={bookUuid} onChange={e => setBookUuid(e.target.value)}>
         <option value="">—</option>{books.map(book => <option key={book.uuid} value={book.uuid}>{book.name_ml || book.name}</option>)}</select></Field> : null}
-      {context ? <>
+      {current ? <>
         <nav className="mb-5 grid grid-cols-3 gap-2" aria-label="Field forms">
-          {['collect', 'handover', 'mine'].map(name => <button key={name} onClick={() => setTab(name)} className={`rounded-xl px-2 py-3 text-sm font-semibold ${tab === name ? 'bg-orange-700 text-white' : 'border border-stone-300 bg-white'}`}>{T[name][0]}</button>)}
+          {['collect', 'handover', 'mine', 'sponsorship', 'materials'].map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)} className={`rounded-xl px-2 py-3 text-sm font-semibold ${tab === name ? 'bg-orange-700 text-white' : 'border border-stone-300 bg-white'}`}>{T[name][0]}</button>)}
         </nav>
-        {tab === 'collect' ? <CollectionForm context={context} bookUuid={bookUuid} onSaved={loadContext}/> : null}
-        {tab === 'handover' ? <HandoverForm context={context} bookUuid={bookUuid} onSaved={loadContext}/> : null}
+        {tab === 'collect' ? <CollectionForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
+        {tab === 'handover' ? <HandoverForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
+        {['materials', 'sponsorship'].includes(tab) && <FieldExtra key={`${bookUuid}:${tab}`} mode={tab} context={current} bookUuid={bookUuid}/>}
         {tab === 'mine' ? <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
           <L k="pending"/>
-          <p className="text-4xl font-bold">{rupees(context.cash?.pending)}</p>
-          <p className="text-sm text-stone-600">Collected {rupees(context.cash?.collected)} · Remitted {rupees(context.cash?.remitted)} · Awaiting {rupees(context.cash?.awaiting_confirmation)}</p>
-          {context.cash?.days_held ? <p className={`text-sm ${context.cash.days_held > 5 ? 'font-semibold text-red-700' : 'text-stone-600'}`}>{context.cash.days_held} days since the oldest unremitted collection</p> : null}
+          <p className="text-4xl font-bold">{rupees(current.cash?.pending)}</p>
+          <p className="text-sm text-stone-600">Collected {rupees(current.cash?.collected)} · Remitted {rupees(current.cash?.remitted)} · Awaiting {rupees(current.cash?.awaiting_confirmation)}</p>
+          {current.cash?.days_held ? <p className={`text-sm ${current.cash.days_held > 5 ? 'font-semibold text-red-700' : 'text-stone-600'}`}>{current.cash.days_held} days since the oldest unremitted collection</p> : null}
         </section> : null}
       </> : bookUuid ? <p>Loading…</p> : null}
     </>}
