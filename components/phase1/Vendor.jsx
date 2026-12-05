@@ -155,8 +155,28 @@ export function VendorSponsors() {
 }
 
 export function VendorProgramme() {
-  const { listing, manage } = useVendor()
-  return <Page><VendorContentEditor listing={listing} manage={manage} programme/></Page>
+  const { listing, manage, base } = useVendor()
+  const [range, setRange] = useState(null)
+  const query = range ? `?from=${range.from}&to=${range.to}` : ''
+  const state = useVendorQuery(`vendor/listings/${listing.uuid}/programme-stats${query}`)
+  const days = state.data?.days || []
+  const highest = Math.max(0, ...days.map(day => day.confirmed))
+  return <Page><VendorManageOnly manage={manage}>
+    <h1 className="font-display text-3xl font-semibold">Festival programme</h1>
+    <p className="mt-2 text-sm text-brown-500">See confirmed bookings and remaining pooja capacity by date. Pending payment holds temporarily reduce available slots.</p>
+    <div className="mt-4 flex flex-wrap gap-2"><Link className="btn-g" href={`${base}/offerings`}>Manage offerings and capacity</Link><Link className="btn-g" href={`${base}/profile`}>Edit festival programme</Link><Link className="btn-g" href={`${base}/bookings`}>View day sheets</Link></div>
+    {state.data && <form key={state.data.from + state.data.to} className="card mt-5 flex flex-wrap items-end gap-3 p-4" onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget); setRange({ from: data.get('from'), to: data.get('to') }) }}>
+      <label className="text-sm">From<input className="input" type="date" name="from" defaultValue={state.data?.from} required/></label>
+      <label className="text-sm">To<input className="input" type="date" name="to" defaultValue={state.data?.to} required/></label>
+      <button className="btn-p">Show dates</button>
+    </form>}
+    <StaffNotice error={state.error}/>{state.loading && <p>Loading booking statistics…</p>}
+    {highest > 0 && <p className="mt-5 font-semibold">Most booked {days.filter(day => day.confirmed === highest).map(day => day.date).join(', ')} · {highest} confirmed slots</p>}
+    {days.map(day => <section className="card mt-4 p-5" key={day.date}>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">{day.date}</h2><span>{day.confirmed} confirmed slots</span></div>
+      {day.offerings.length ? <div className="mt-3 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr><th className="p-2">Offering</th><th className="p-2">Confirmed</th><th className="p-2">Held</th><th className="p-2">Remaining / capacity</th></tr></thead><tbody>{day.offerings.map(row => <tr key={row.uuid} className="border-t"><td className="p-2">{row.name}</td><td className="p-2">{row.confirmed}</td><td className="p-2">{row.held}</td><td className="p-2">{row.remaining === null ? 'Unavailable' : `${row.remaining} / ${row.capacity}`}</td></tr>)}</tbody></table></div> : <p className="mt-3 text-sm">No active online offerings.</p>}
+    </section>)}
+  </VendorManageOnly></Page>
 }
 export function ServiceAppointments() {
   const { listing, manage } = useVendor()

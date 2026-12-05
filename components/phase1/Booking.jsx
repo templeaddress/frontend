@@ -84,14 +84,39 @@ function Stepper({ labels, step, original = false }) {
   </li>)}</ol>
 }
 
+function RemainingSlots({ path }) {
+  const [availability, setAvailability] = useState()
+  useEffect(() => {
+    let current = true
+    clientApi(path, { auth: false }).then(data => {
+      if (current) setAvailability(data)
+    }).catch(() => {
+      if (current) setAvailability(null)
+    })
+    return () => { current = false }
+  }, [path])
+
+  let message = <PublicText>Could not check available slots.</PublicText>
+  if (availability === undefined) message = <PublicText>Checking available slots…</PublicText>
+  else if (availability?.remaining_slots > 0) message = <PublicText values={{ count: availability.remaining_slots }}>{'Slots remaining: {count}'}</PublicText>
+  else if (availability?.code === 'CAPACITY_FULL') message = <PublicText>No slots remaining for this date.</PublicText>
+  else if (availability?.remaining_slots === 0) message = <PublicText>Booking is unavailable for this date.</PublicText>
+
+  return <span role="status">{message}</span>
+}
+
 // One devotee line for a pooja or special pooja; prefilled from the signed-in profile or a saved family member.
-function AddForm({ option, me, family, stars, onAdd, onCancel, busy, error }) {
+function AddForm({ listingSlug, option, me, family, stars, onAdd, onCancel, busy, error }) {
   const self = { name: me?.name || '', star: me?.default_ritual_details?.star_value || '' }
   const [who, setWho] = useState(me ? 'me' : 'other')
   const [devotee, setDevotee] = useState(self.name)
   const [star, setStar] = useState(self.star)
   const [date, setDate] = useState(option.item_type === 'special_pooja' ? option.occurrence.date : earliestDate(option))
   const [quantity, setQuantity] = useState(1)
+  const availabilityPath = option.item_type === 'pooja' && date
+    ? `listings/${encodeURIComponent(listingSlug)}/availability?${new URLSearchParams({ item: option.uuid, date })}`
+    : null
+  const quantityHint = availabilityPath && <RemainingSlots key={availabilityPath} path={availabilityPath}/>
   const choices = prasadamChoices(option)
   const [prasadam, setPrasadam] = useState(choices[0][0])
   const [repeat, setRepeat] = useState(false), [frequency, setFrequency] = useState('weekly'), [count, setCount] = useState(4)
@@ -114,7 +139,7 @@ function AddForm({ option, me, family, stars, onAdd, onCancel, busy, error }) {
         ? <Field label="Date"><p className="input bg-brown-50">{option.occurrence.date} · {option.occurrence.start_time?.slice(0, 5)}</p></Field>
         : <Field label={<PublicText>Pooja date</PublicText>} hint={option.is_live ? 'Live pooja: today only, until its end time.' : `Book at least ${option.lead_time_hours || 0} hours ahead; tomorrow closes at 7:30 PM.`}><Input type="date" min={earliestDate(option)} max={option.is_live ? indiaDate() : undefined} value={date} onChange={event => setDate(event.target.value)} required/></Field>}
       <Field label="Prasadam"><select className="input" value={prasadam} onChange={event => setPrasadam(event.target.value)}>{choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
-      <Field label={<PublicText>Quantity</PublicText>}><Input type="number" min="1" max="20" value={quantity} onChange={event => setQuantity(event.target.value)} required/></Field>
+      <Field label={<PublicText>Quantity</PublicText>} hint={quantityHint}><Input type="number" min="1" max="20" value={quantity} onChange={event => setQuantity(event.target.value)} required/></Field>
     </div>
     {prasadam === 'home_delivery' ? <p className="text-xs text-brown-500"><PublicText>We will ask for the delivery address and pincode at checkout.</PublicText></p>
       : !option.prasadam_details?.home_delivery?.enabled && <p className="text-xs text-brown-500"><PublicText>Post / courier delivery is not offered for this pooja.</PublicText></p>}
@@ -361,7 +386,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
         <div className={styles.poojaHeader}><div><h3>{option.name_en}</h3>{option.name_ml && (!option.original_name_en || option.name_ml !== option.name_en) && <p className="text-sm text-brown-500">{option.name_ml}</p>}
           <div className="mt-2 flex flex-wrap gap-2 text-xs">{option.is_live && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">Live today</span>}{option.item_type === 'special_pooja' && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-blue-800">Special pooja</span>}{option.lead_time_hours > 0 && !option.is_live && <span className="rounded-full bg-brown-100 px-2 py-0.5">Book {option.lead_time_hours}h ahead</span>}</div></div>
           <div className="text-right"><p className={styles.price}>{money(option.price)}</p>{editing !== option.uuid && <button type="button" disabled={busy} className="btn-g mt-2" onClick={() => { setEditing(option.uuid); setError('') }}>+ Add</button>}</div></div>
-        {editing === option.uuid && <AddForm option={option} me={me} family={family} stars={stars} busy={busy} error={error} onAdd={line => addToCart(option, line)} onCancel={() => { setEditing(''); setError('') }}/>}
+        {editing === option.uuid && <AddForm listingSlug={slug} option={option} me={me} family={family} stars={stars} busy={busy} error={error} onAdd={line => addToCart(option, line)} onCancel={() => { setEditing(''); setError('') }}/>}
       </article>)}
       {!editing && !showSelection && alert}</section>
       {cart.length > 0 && <button type="button" className={styles.summaryBar} aria-haspopup="dialog" aria-controls="selected-poojas-dialog" aria-expanded={showSelection} onClick={() => setShowSelection(true)}>
