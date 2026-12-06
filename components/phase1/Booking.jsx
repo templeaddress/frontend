@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { Field, Input, PublicShell, Logo } from '@/components/ui'
+import { Field, Input, PublicShell } from '@/components/ui'
 import ListingReturnLink from '@/components/ListingReturnLink'
+import ReceiptIdentity from '@/components/ReceiptIdentity'
 import { CreditCard, Phone, Download, Printer, Share2 } from 'lucide-react'
 import { API_ORIGIN } from '@/lib/api'
 import PublicText, { LANGUAGE_CHANGED } from '@/components/PublicText'
@@ -203,7 +204,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
   const [showSelection, setShowSelection] = useState(false)
   const selectionDialog = useRef(null)
   const [query, setQuery] = useState('')
-  const [donation, setDonation] = useState({ purpose: requested, amount: '', name: '' })
+  const [donation, setDonation] = useState({ purpose: requested, amount: '', name: '', citizenConfirmed: false })
   const [contact, setContact] = useState({ name: '', mobile: '', email: '' })
   const [otp, setOtp] = useState({ challenge: null, code: '' })
   // Delivery goes to the devotee entered above, so only the address and an optional second number are asked.
@@ -360,6 +361,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
     if (mode === 'donation') {
       const purpose = options.find(row => row.uuid === donation.purpose)
       if (!purpose || !(Number(donation.amount) > 0)) return setError('Choose a purpose and enter an amount.')
+      if (!donation.citizenConfirmed) return setError('Please confirm the donation declaration.')
       setCart([{ key: purpose.uuid, item: { item_type: 'donation', target_uuid: purpose.uuid, amount: String(donation.amount) }, name: purpose.name_en, devotee: donation.name, quantity: 1, amount: Number(donation.amount) }])
       setContact(value => ({ ...value, name: value.name || donation.name }))
     } else if (!cart.length) return setError('Add at least one pooja to continue.')
@@ -486,7 +488,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
       idempotency.current ||= crypto.randomUUID()
       const booking = await clientApi('bookings', {
         method: 'POST', headers: { 'Idempotency-Key': idempotency.current, 'X-Client': 'web' },
-        body: { listing_uuid: listing.uuid, contact_name: contact.name, contact_email: contact.email, ...(mobileOptional && contact.mobile ? { contact_mobile: `+91${localMobile(contact.mobile)}` } : {}), items: orderItems() },
+        body: { listing_uuid: listing.uuid, ...(mode === 'donation' ? { donation_citizen_confirmed: donation.citizenConfirmed } : {}), contact_name: contact.name, contact_email: contact.email, ...(mobileOptional && contact.mobile ? { contact_mobile: `+91${localMobile(contact.mobile)}` } : {}), items: orderItems() },
       })
       setPending(booking)
       await pay(booking)
@@ -538,6 +540,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
       <div className="flex flex-wrap gap-2">{[101, 251, 501, 1001].map(value => <button type="button" key={value} className="btn-g" onClick={() => setDonation(row => ({ ...row, amount: String(value) }))}>₹{value}</button>)}</div>
       <Field label="Donor name"><Input value={donation.name} onChange={event => setDonation(value => ({ ...value, name: event.target.value }))} maxLength={160} required/></Field>
       <p className="text-xs text-brown-500">TempleAddress fee ₹0. You receive an official payment receipt.</p>
+      <label className="flex items-start gap-3 rounded-xl border border-brown-100 p-4"><input type="checkbox" className="mt-1 h-4 w-4 shrink-0" required checked={donation.citizenConfirmed} onChange={event => setDonation(value => ({ ...value, citizenConfirmed: event.target.checked }))}/><span><PublicText>I confirm that I am an Indian citizen and that I am donating my own funds through normal banking channels.</PublicText></span></label>
       {alert}<button className="btn-p w-full">Continue · {money(donation.amount)}</button>
     </form>}
 
@@ -652,12 +655,21 @@ export function Phase1Receipt() {
     {error && <p role="alert" className="mb-4 rounded-xl bg-amber-50 p-3 text-amber-800">{error}</p>}
     {!receipt && !error && <p className="mt-5">Waiting for Razorpay confirmation…</p>}
     {receipt && <article id="booking-receipt" className={styles.receiptCard}>
-      <header className={styles.receiptBrand}><div><Logo/><h1 className="mt-3"><PublicText>Booking Receipt</PublicText></h1><p className={styles.hint}>Receipt No: {receipt.number}</p><h2 className={styles.templeTitle}>{booking?.listing.name_en}</h2></div><span className={styles.status}>{booking?.status?.replaceAll('_', ' ')}</span></header>
+      <header className={styles.receiptBrand}><ReceiptIdentity details={receipt.snapshot.listing || booking?.listing || {}} title={receipt.document_title || "Temple Cash Receipt"} number={receipt.number}/><span className={styles.status}>{booking?.status?.replaceAll('_', ' ')}</span></header>
       <div className={styles.meta}><p><b><PublicText>Booking Code:</PublicText></b> {receipt.snapshot.booking_code}</p><p><b><PublicText>Issued:</PublicText></b> {new Date(receipt.issued_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</p><p><b><PublicText>Name:</PublicText></b> {booking?.contact_name || '—'}</p><p><b><PublicText>Mobile:</PublicText></b> {booking?.contact_mobile || '—'}</p></div>
       <section className={styles.receiptSection}><h2><PublicText>Temple Receipt</PublicText></h2><p className={styles.hint}><PublicText>Booking items and amounts recorded at payment.</PublicText></p><div className={styles.tableScroll}><table className={styles.itemTable}><thead><tr><th scope="col"><PublicText>Item</PublicText></th><th scope="col"><PublicText>Code</PublicText></th><th scope="col"><PublicText>Qty</PublicText></th><th scope="col"><PublicText>Amount</PublicText></th></tr></thead><tbody>{receipt.snapshot.items?.map((row, index) => <tr key={`${row.code}:${index}`}><td>{row.name}</td><td>{row.code}</td><td>{row.quantity}</td><td>{receipt.snapshot.currency} {row.amount}</td></tr>)}</tbody></table></div><div className={styles.total}><span><PublicText>Booking Amount</PublicText></span><span>{receipt.snapshot.currency} {receipt.snapshot.amount}</span></div></section>
       {booking?.items?.length > 0 && <section className={styles.receiptSection}><h2><PublicText>Current Booking Details</PublicText></h2><p className={styles.hint}><PublicText>Devotee and ritual details include any saved booking corrections.</PublicText></p><div className={styles.tableScroll}><table className={styles.itemTable}><thead><tr>{['Item', 'Name', 'Star', 'Booking Date', 'Delivery', 'Qty'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{booking.items.map(item => <tr key={item.uuid}><td>{item.item_name_en}</td><td>{item.devotee_name || '—'}</td><td>{item.star_value || '—'}</td><td>{item.service_date || '—'}{item.service_time ? ` ${item.service_time.slice(0, 5)}` : ''}</td><td>{deliveryLabel(item.prasadam_snapshot)}</td><td>{item.quantity}</td></tr>)}</tbody></table></div></section>}
       <section className={styles.receiptSection}><h2><PublicText>Payment Details</PublicText></h2><div className={styles.invoiceRow}><span><PublicText>Payment ID</PublicText></span><b>{receipt.snapshot.provider_payment_id || '—'}</b></div><div className={styles.invoiceRow}><span><PublicText>Paid on</PublicText></span><span>{receipt.snapshot.paid_at ? new Date(receipt.snapshot.paid_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}</span></div><div className={styles.total}><span><PublicText>Paid Amount</PublicText></span><span>{receipt.snapshot.currency} {receipt.snapshot.amount}</span></div></section>
-      <p className={`${styles.hint} mt-5`}><PublicText>Official payment receipt issued by TempleAddress.</PublicText></p>
+      <div className={`${styles.hint} mt-5 space-y-1`}>
+        <p><PublicText>Platform convenience fee</PublicText> · {receipt.snapshot.currency} 0.00</p>
+        {receipt.snapshot.payment_method && <p><PublicText>Payment method</PublicText> · {receipt.snapshot.payment_method.toUpperCase()}</p>}
+        {Number(receipt.snapshot.payment_provider_charge) > 0 && <p><PublicText>Separate payment provider charge</PublicText> · {receipt.snapshot.currency} {receipt.snapshot.payment_provider_charge}</p>}
+        <p><PublicText>GST on platform fee</PublicText> · {receipt.snapshot.currency} 0.00</p>
+        {receipt.document_title === 'Donation Cash Receipt' && <p><PublicText>No goods or services were provided in return for this donation.</PublicText></p>}
+        {receipt.snapshot.donation_declaration_at && <p><PublicText>Indian citizenship and source of funds self-declaration received.</PublicText></p>}
+      </div>
+      <p className={`${styles.hint} mt-5`}><PublicText>Generated by TempleAddress on behalf of</PublicText> {receipt.snapshot.listing?.name_en || booking?.listing?.name_en || 'the listing'}.</p>
+      {receipt.snapshot.listing?.footer && <p className={`${styles.hint} mt-2 whitespace-pre-line`}>{receipt.snapshot.listing.footer}</p>}
     </article>}
     {receipt && <nav aria-label="Receipt actions" className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center print:hidden">
       <ListingReturnLink listing={booking?.listing} prominent/>

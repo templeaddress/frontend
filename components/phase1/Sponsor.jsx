@@ -9,22 +9,19 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Check, Globe2, Landmark, PenLine, QrCode, Search, ShieldCheck, Upload, Zap } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Field, Input, PublicShell } from '@/components/ui'
+import BillingFields from '@/components/BillingFields'
 import ListingReturnLink from '@/components/ListingReturnLink'
 import { clientApi, isVerifiedUser, publicCatalogueApi, readAuth, requireAuth } from '@/lib/client-api'
 import { LANGUAGE_CHANGED, useContentLanguage } from '@/components/PublicText'
 import { sponsorReturnPath } from '@/lib/partner'
 import { sponsorItemKey, sponsorshipItems, sponsorshipPreview } from '@/lib/sponsorship'
 import { SITE } from '@/lib/site'
+import { loadRazorpay } from '@/lib/razorpay'
 
 const money = value => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 const METHODS = { razorpay: 'Pay online (UPI, card, net banking)', bank_transfer: 'Bank transfer (NEFT / IMPS)', cheque: 'Cheque', upi_qr: 'UPI QR (offline confirmation)' }
 const STATUS = { payment_pending: 'Payment pending', awaiting_offline_payment: 'Awaiting payment confirmation', paid: 'Paid · active' }
 const Card = ({ children, className = '' }) => <section className={`rounded-2xl border border-brown-100 bg-white p-5 ${className}`}>{children}</section>
-
-function loadRazorpay() {
-  if (window.Razorpay) return Promise.resolve()
-  return new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'https://checkout.razorpay.com/v1/checkout.js'; script.onload = resolve; script.onerror = () => reject(new Error('Razorpay Checkout could not be loaded.')); document.head.appendChild(script) })
-}
 
 async function openSponsorPayment(order) {
   if (!order.payment_order?.provider_order_id) throw new Error('Online payment is temporarily unavailable. Retry payment from this order.')
@@ -66,6 +63,7 @@ export function SponsorCheckout() {
   const [catalogue, setCatalogue] = useState(null), [kind, setKind] = useState('self'), [listing, setListing] = useState(null)
   const [query, setQuery] = useState(''), [results, setResults] = useState([]), [choice, setChoice] = useState('')
   const [referral, setReferral] = useState(''), [referralState, setReferralState] = useState(null), [sponsor, setSponsor] = useState({ name: '', gstin: '', message: '' })
+  const [billing, setBilling] = useState({})
   const [method, setMethod] = useState('razorpay'), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const submitting = useRef(false), checkoutKey = useRef(null), referralRequest = useRef(0)
   useEffect(() => {
@@ -82,7 +80,7 @@ export function SponsorCheckout() {
     if (query.get('kind') === 'third_party') setKind('third_party')
     if (query.get('product')) setChoice(query.get('product'))
     if (query.get('method') && METHODS[query.get('method')]) setMethod(query.get('method'))
-    try { const draft = JSON.parse(sessionStorage.getItem('ta-sponsor-details') || 'null'); if (draft) setSponsor(draft) } catch {}
+    try { const draft = JSON.parse(sessionStorage.getItem('ta-sponsor-details') || 'null'); if (draft) { setSponsor(draft.sponsor || draft); setBilling(draft.billing || {}) } } catch {}
     // Partner share links carry ?ref=<partner code>; prefill it so the sale is credited to that partner.
     if (query.get('ref')) { setReferral(query.get('ref').toUpperCase()); clientApi(`referrals/${encodeURIComponent(query.get('ref'))}`, { auth: false }).then(setReferralState).catch(() => setReferralState({ valid: false })) }
   }, [queryString])
@@ -122,7 +120,7 @@ export function SponsorCheckout() {
     event.preventDefault(); setError('')
     if (submitting.current) return
     if (!open) return setError(`Online sponsorship opens soon. Write to ${SITE.email} or WhatsApp ${SITE.whatsappDisplay} to sponsor a temple today.`)
-    try { sessionStorage.setItem('ta-sponsor-details', JSON.stringify(sponsor)) } catch {}
+    try { sessionStorage.setItem('ta-sponsor-details', JSON.stringify({ sponsor, billing })) } catch {}
     if (!requireAuth(router, sponsorReturnPath(queryString, listing, referral, kind, { product: selected ? sponsorItemKey(selected) : '', method }))) return
     if (!isVerifiedUser(readAuth()?.user)) return setError('Sign in with mobile OTP or Google to continue.')
     if (!listing) return setError('Choose the temple to sponsor.')
@@ -130,7 +128,7 @@ export function SponsorCheckout() {
     if (kind === 'third_party' && !sponsor.name.trim()) return setError('Enter the sponsor name.')
     setBusy(true); submitting.current = true
     try {
-      const body = { listing_uuid: listing.uuid, kind, plan_code: selected.kind === 'plan' ? selected.code : '', package_code: selected.kind === 'package' ? selected.code : '', referral_code: referral.trim(), payment_method: method, sponsor: kind === 'third_party' ? sponsor : {} }
+      const body = { listing_uuid: listing.uuid, kind, plan_code: selected.kind === 'plan' ? selected.code : '', package_code: selected.kind === 'package' ? selected.code : '', referral_code: referral.trim(), payment_method: method, sponsor: kind === 'third_party' ? sponsor : {}, billing }
       const fingerprint = JSON.stringify(body)
       if (checkoutKey.current?.fingerprint !== fingerprint) checkoutKey.current = { fingerprint, key: crypto.randomUUID() }
       const order = await clientApi('me/sale-orders', { method: 'POST', headers: { 'Idempotency-Key': checkoutKey.current.key }, body })
@@ -174,6 +172,7 @@ export function SponsorCheckout() {
           <select className="input !w-auto !py-1.5 text-sm" aria-label="Plan for this temple" value={selected ? sponsorItemKey(selected) : ''} onChange={e => setChoice(e.target.value)}><option value="" disabled>Choose a plan</option>{items.filter(allowed).map(row => <option key={sponsorItemKey(row)} value={sponsorItemKey(row)}>{row.name}</option>)}</select>
           <button type="button" className="text-xs text-brown-500 underline" onClick={() => setListing(null)}>Change</button>
         </div>}
+        <div className="mt-5"><BillingFields value={billing} onChange={setBilling} showName={kind === 'self'} showGstin={kind === 'self'}/></div>
         <p className="mt-5 text-sm font-semibold">Payment method</p>
         <div className="mt-2 grid grid-cols-3 gap-2">{PAYMENT_TILES.map(([value, label, Icon]) => { const enabled = methods.includes(value); return <button key={value} type="button" disabled={!enabled} onClick={() => setMethod(value)} aria-pressed={method === value}
           className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-2 py-3 text-center text-xs font-medium ${method === value ? 'border-saffron-500 bg-saffron-50 text-saffron-800' : 'border-brown-100'} ${enabled ? 'hover:border-brown-300' : 'cursor-not-allowed opacity-50'}`}><Icon size={17} aria-hidden="true"/>{label}{!enabled && <small className="text-[10px] text-brown-400">Coming soon</small>}</button> })}</div>
