@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Field, Input, PublicShell, Logo } from '@/components/ui'
+import ListingReturnLink from '@/components/ListingReturnLink'
 import { CreditCard, Phone, Download, Printer, Share2 } from 'lucide-react'
 import { API_ORIGIN } from '@/lib/api'
 import PublicText, { LANGUAGE_CHANGED } from '@/components/PublicText'
@@ -658,6 +659,12 @@ export function Phase1Receipt() {
       <section className={styles.receiptSection}><h2><PublicText>Payment Details</PublicText></h2><div className={styles.invoiceRow}><span><PublicText>Payment ID</PublicText></span><b>{receipt.snapshot.provider_payment_id || '—'}</b></div><div className={styles.invoiceRow}><span><PublicText>Paid on</PublicText></span><span>{receipt.snapshot.paid_at ? new Date(receipt.snapshot.paid_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}</span></div><div className={styles.total}><span><PublicText>Paid Amount</PublicText></span><span>{receipt.snapshot.currency} {receipt.snapshot.amount}</span></div></section>
       <p className={`${styles.hint} mt-5`}><PublicText>Official payment receipt issued by TempleAddress.</PublicText></p>
     </article>}
-    {receipt && booking?.listing.slug && <div className="mt-5 flex flex-wrap gap-3"><Link href={`/${booking.items.every(item => item.item_type === 'donation') ? 'donate' : 'book'}/${booking.listing.slug}`} className="btn-p"><PublicText>Book again</PublicText></Link><Link href="/temples" className="btn-g"><PublicText>View temples</PublicText></Link></div>}
+    {receipt && <nav aria-label="Receipt actions" className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center print:hidden">
+      <ListingReturnLink listing={booking?.listing} prominent/>
+      <div className="flex flex-wrap gap-3">
+        {booking?.listing.slug && <Link href={`/${booking.items.every(item => item.item_type === 'donation') ? 'donate' : 'book'}/${booking.listing.slug}`} className="btn-g"><PublicText>Book again</PublicText></Link>}
+        <Link href="/temples" className="btn-g"><PublicText>View temples</PublicText></Link>
+      </div>
+    </nav>}
   </main></PublicShell>
 }

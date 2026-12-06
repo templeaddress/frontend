@@ -9,6 +9,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Check, Globe2, Landmark, PenLine, QrCode, Search, ShieldCheck, Upload, Zap } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Field, Input, PublicShell } from '@/components/ui'
+import ListingReturnLink from '@/components/ListingReturnLink'
 import { clientApi, isVerifiedUser, publicCatalogueApi, readAuth, requireAuth } from '@/lib/client-api'
 import { LANGUAGE_CHANGED, useContentLanguage } from '@/components/PublicText'
 import { sponsorReturnPath } from '@/lib/partner'
@@ -27,6 +28,9 @@ function loadRazorpay() {
 
 async function openSponsorPayment(order) {
   if (!order.payment_order?.provider_order_id) throw new Error('Online payment is temporarily unavailable. Retry payment from this order.')
+  if (order.payment_order.mock) {
+    return clientApi(`dev/payment-orders/${order.payment_order.uuid}/authorize`, { method: 'POST', body: {} })
+  }
   await loadRazorpay()
   await new Promise((resolve, reject) => {
     const checkout = new window.Razorpay({ key: order.payment_order.key_id, order_id: order.payment_order.provider_order_id,
@@ -112,6 +116,7 @@ export function SponsorCheckout() {
   const selected = items.find(row => sponsorItemKey(row) === choice && allowed(row)) || (!choice && featuredItem && allowed(featuredItem) ? featuredItem : null)
   const { subtotal, tax: gst, total } = sponsorshipPreview(selected?.price, catalogue?.gst_percent)
   const methods = catalogue?.payment_methods || ['razorpay'], open = Boolean(catalogue?.commerce_enabled)
+  const paymentLabel = catalogue?.mock_payments && method === 'razorpay' ? 'Complete test payment' : PAY_LABEL[method] || 'Continue'
   async function checkReferral() { const id = ++referralRequest.current; if (!referral.trim()) return setReferralState(null); try { const state = await clientApi(`referrals/${encodeURIComponent(referral.trim())}`, { auth: false }); if (id === referralRequest.current) setReferralState(state) } catch { if (id === referralRequest.current) setReferralState({ valid: false }) } }
   async function pay(event) {
     event.preventDefault(); setError('')
@@ -178,9 +183,9 @@ export function SponsorCheckout() {
           <div className="flex justify-between border-t border-brown-100 pt-2 text-base font-bold"><dt>Total</dt><dd>{money(total)}</dd></div>
         </dl>
         {error && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-        <button className="btn-p mt-4 w-full !py-3" disabled={busy || !items.length}>{busy ? 'Please wait…' : open ? PAY_LABEL[method] || 'Continue' : 'Sponsorship opens soon'}</button>
-        <p className="mt-2 text-xs text-saffron-700">{method === 'razorpay' ? 'Gateway-confirmed payments activate immediately and issue a final GST tax invoice.' : 'Offline payments are confirmed by our accounts team before the plan activates.'}</p>
-        {!open && catalogue && <p className="mt-2 text-xs text-brown-500">Online checkout is not open yet. To sponsor now, write to <a className="underline" href={`mailto:${SITE.email}`}>{SITE.email}</a> or WhatsApp {SITE.whatsappDisplay}.</p>}
+        <button className="btn-p mt-4 w-full !py-3" disabled={busy || !items.length || !open}>{busy ? 'Please wait…' : open ? paymentLabel : 'Sponsorship opens soon'}</button>
+        {open && <p className="mt-2 text-xs text-saffron-700">{catalogue.mock_payments ? 'Local test checkout. No money will be collected.' : method === 'razorpay' ? 'Gateway-confirmed payments activate immediately and issue a final GST tax invoice.' : 'Offline payments are confirmed by our accounts team before the plan activates.'}</p>}
+        {!open && catalogue && <p className="mt-2 text-xs text-brown-500">Checkout is currently closed. To sponsor now, write to <a className="underline" href={`mailto:${SITE.email}`}>{SITE.email}</a> or WhatsApp {SITE.whatsappDisplay}.</p>}
         <Link href="/sponsor/orders" className="mt-4 block text-center text-sm font-semibold text-saffron-700">My sponsorships →</Link>
       </aside>
     </form>
@@ -209,11 +214,15 @@ export function SponsorOrder() {
   const upi = order.payment_method === 'upi_qr' && order.payment_instructions?.upi_id ? `upi://pay?${new URLSearchParams({ pa: order.payment_instructions.upi_id, pn: 'TempleAddress', am: order.total, cu: order.currency, tr: order.code, tn: order.code })}` : ''
   return <PublicShell><main className="mx-auto max-w-3xl space-y-5 px-4 py-10"><div><Link className="text-sm text-saffron-700" href="/sponsor/orders">← My sponsorships</Link><h1 className="mt-2 font-display text-3xl font-semibold">{order.listing?.name_en}</h1><p className="text-brown-500">{order.code} · {STATUS[order.status] || order.status}</p></div>
     {notice && <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}{error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+    {order.status === 'paid' && <ListingReturnLink listing={order.listing}/>}
     <Card><ul className="space-y-2 text-sm">{order.lines.map(line => <li key={line.code} className="flex justify-between"><span>{line.description}</span><b>{money(line.amount)}</b></li>)}</ul><div className="mt-3 space-y-1 border-t pt-3 text-sm"><div className="flex justify-between"><span>GST</span><span>{money(order.tax_total)}</span></div><div className="flex justify-between font-semibold"><span>Total</span><span>{money(order.total)}</span></div></div></Card>
     {order.referral_code && <p className="text-sm text-brown-500">Partner code: {order.referral_code}</p>}
     {order.subscriptions?.map(row => <Card key={row.starts_at}><h2 className="font-semibold">{row.plan}</h2><p className="text-sm">{new Date(row.starts_at).toLocaleDateString('en-IN')} – {new Date(row.ends_at).toLocaleDateString('en-IN')}</p></Card>)}
-    {order.status === 'payment_pending' && <Card><p className="text-sm">We have not received confirmation from Razorpay yet.</p><div className="mt-3 flex flex-wrap gap-2"><button className="btn-p" disabled={busy} onClick={retry}>Retry payment</button><button className="btn-g" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Check payment status'}</button></div></Card>}
-    {order.status === 'awaiting_offline_payment' && <Card><h2 className="font-semibold">Complete your payment</h2><p className="mt-2 text-sm">Pay {money(order.total)} by {METHODS[order.payment_method] || order.payment_method} and quote <b>{order.code}</b> as the reference. Our accounts team activates the order once the money is received; the invoice then appears on this page.</p>{order.payment_instructions?.text && <p className="mt-3 whitespace-pre-line rounded-xl bg-brown-50 p-3 text-sm">{order.payment_instructions.text}</p>}{upi && <div className="mt-4 space-y-2"><QRCodeSVG value={upi} size={180} marginSize={4}/><a href={upi} className="btn-g">Pay with a UPI app</a><p className="break-all text-xs">UPI ID: {order.payment_instructions.upi_id}</p></div>}{!order.payment_instructions?.text && !upi && <p className="mt-2 text-sm text-brown-500">For payment details, contact TempleAddress support at <a className="underline" href={`mailto:${SITE.email}`}>{SITE.email}</a>.</p>}</Card>}
+    {order.status === 'payment_pending' && <Card><p className="text-sm">{order.payment_order?.mock ? 'The local test payment is pending.' : 'We have not received confirmation from Razorpay yet.'}</p><div className="mt-3 flex flex-wrap gap-2"><button className="btn-p" disabled={busy} onClick={retry}>{order.payment_order?.mock ? 'Retry test payment' : 'Retry payment'}</button><button className="btn-g" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Check payment status'}</button></div></Card>}
+    {order.status === 'awaiting_offline_payment' && <Card><h2 className="font-semibold">{order.payment_instructions?.mock ? 'Test offline payment' : 'Complete your payment'}</h2>{order.payment_instructions?.mock
+      ? <p className="mt-2 text-sm">{METHODS[order.payment_method]} · {money(order.total)} · Order <b>{order.code}</b></p>
+      : <p className="mt-2 text-sm">Pay {money(order.total)} by {METHODS[order.payment_method] || order.payment_method} and quote <b>{order.code}</b> as the reference. Our accounts team activates the order once the money is received and the invoice then appears on this page.</p>}
+      {order.payment_instructions?.text && <p className="mt-3 whitespace-pre-line rounded-xl bg-brown-50 p-3 text-sm">{order.payment_instructions.text}</p>}{upi && <div className="mt-4 space-y-2"><QRCodeSVG value={upi} size={180} marginSize={4}/><a href={upi} className="btn-g">Pay with a UPI app</a><p className="break-all text-xs">UPI ID: {order.payment_instructions.upi_id}</p></div>}{!order.payment_instructions?.text && !upi && <p className="mt-2 text-sm text-brown-500">For payment details, contact TempleAddress support at <a className="underline" href={`mailto:${SITE.email}`}>{SITE.email}</a>.</p>}</Card>}
     {order.invoice && <Card><h2 className="font-semibold">Invoice {order.invoice.number}</h2><p className="text-sm text-brown-500">Issued {new Date(order.invoice.issued_at).toLocaleDateString('en-IN')} · payment reference {order.invoice.snapshot.payment_reference}</p><Link className="btn-g mt-3" href={`/sponsor/orders/${order.code}/invoice`}>View invoice</Link></Card>}
     {ad && <Card><h2 className="font-semibold">Sponsor banner</h2><p className="mt-1 text-sm text-brown-500">Status: {ad.status.replaceAll('_', ' ')}{ad.media_url ? '' : ' · no banner uploaded yet'}</p>{ad.media_url && ad.status !== 'awaiting_creative' && <p className="mt-1 text-xs text-brown-500">Shown on the temple page once approved.</p>}{ad.review_note && <p className="mt-2 text-sm">Review feedback: {ad.review_note}</p>}{ad.status === 'active' && ad.placements?.includes('qr_board') && <Link className="btn-g mt-3" href={`/sponsor/orders/${order.code}/qr`}>Open QR board</Link>}{ad.status === 'active' && ad.placements?.includes('sponsor_page') && <Link className="btn-g ml-2 mt-3" href={`/sponsors/${ad.uuid}`}>Sponsor page</Link>}{ad.status === 'awaiting_creative' && <form onSubmit={upload} className="mt-3 space-y-3"><Field label="Banner or logo (JPG, PNG or WebP, up to 5 MB)"><input name="media" type="file" accept="image/jpeg,image/png,image/webp" required className="input"/></Field><Field label="Link (optional)"><Input name="click_url" type="url" placeholder="https://"/></Field><button className="btn-p" disabled={busy}><Upload size={15}/>{busy ? 'Uploading…' : 'Submit for approval'}</button></form>}</Card>}
   </main></PublicShell>
