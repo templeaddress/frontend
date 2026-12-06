@@ -2,6 +2,7 @@
 
 // Festival committee field app: Malayalam-first, large touch targets, one-handed use, safe retries on weak networks.
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
 import { amountAfterHeadChange, clearCommitteeSession, clearFieldAttempt, committeeApi, fixedHeadAmount, headLabel, normalizeCommitteePhone, readCommitteeSession, rupees, saveCommitteeSession, submitField } from '@/lib/committee-api'
 
 const T = {
@@ -96,46 +97,119 @@ function Login({ onDone }) {
   </div>
 }
 
+const MODES = [
+  { value: 'cash', label: ['പണം', 'Cash'] },
+  { value: 'bank', label: ['ബാങ്ക് / ചെക്ക് / UPI', 'Bank / Cheque / UPI'] },
+  { value: 'online', label: ['ഓൺലൈൻ', 'Online'] },
+  { value: 'later', label: ['പിന്നീട് അടയ്ക്കും', 'Pay later'] },
+]
+const BANK_KINDS = [['upi', 'UPI'], ['bank', 'Bank transfer'], ['cheque', 'Cheque']]
+const CHANNEL_LABEL = { whatsapp: 'WhatsApp', sms: 'SMS' }
+
+function suggestedReceipt(context, code) {
+  const row = context.token_books.find(book => book.code === code)
+  return row?.next_receipt_no ? String(row.next_receipt_no) : ''
+}
+
+function ReceiptResult({ result, bookUuid, onPaid }) {
+  const [current, setCurrent] = useState(result)
+  const waiting = current.status !== 'paid' && result.online
+  useEffect(() => {
+    if (!waiting) return undefined
+    const timer = setInterval(() => {
+      committeeApi(`books/${bookUuid}/field/receipts/${current.invoice_uuid}`).then(data => {
+        setCurrent(prev => ({ ...prev, ...data }))
+        if (data.status === 'paid') onPaid?.()
+      }).catch(() => { /* keep polling on a weak network */ })
+    }, 4000)
+    return () => clearInterval(timer)
+  }, [waiting, bookUuid, current.invoice_uuid, onPaid])
+  const sent = current.message_channels?.length ? `Sent to donor by ${current.message_channels.map(name => CHANNEL_LABEL[name] || name).join(' + ')}` : 'No phone, nothing sent'
+  const link = `/pay/${current.pay_token}`
+  if (current.status === 'paid') return <div role="status" className="space-y-1 rounded-xl bg-green-50 p-4 text-green-900">
+    <p className="text-lg font-semibold">✓ രസീത് · Receipt {current.receipt_number || current.number} · {rupees(current.paid)}</p>
+    <p className="text-sm">{current.party_name} · {sent}</p>
+    <a className="text-sm underline" href={link} target="_blank" rel="noreferrer">View receipt</a>
+  </div>
+  if (result.online) return <div role="status" className="space-y-3 rounded-xl bg-white p-4 text-center shadow-sm">
+    <p className="font-semibold">സ്കാൻ ചെയ്ത് അടയ്ക്കുക · Scan to pay {rupees(current.balance)}</p>
+    <div className="flex justify-center"><QRCodeSVG value={current.pay_url} size={220} includeMargin/></div>
+    <a className={`${button} block`} href={link} target="_blank" rel="noreferrer">പേയ്‌മെന്റ് സ്ക്രീൻ · Open payment screen</a>
+    <p className="text-sm text-stone-600">{current.number} · waiting for payment… · {sent}</p>
+  </div>
+  return <div role="status" className="space-y-1 rounded-xl bg-amber-50 p-4 text-amber-900">
+    <p className="text-lg font-semibold">പ്രൊഫോമ · Proforma invoice {current.number} · {rupees(current.total)}</p>
+    <p className="text-sm">{current.party_name} · {sent}</p>
+    <a className="text-sm underline" href={link} target="_blank" rel="noreferrer">View proforma</a>
+  </div>
+}
+
 function CollectionForm({ context, bookUuid, onSaved }) {
   const firstToken = context.token_books[0]
-  const [form, setForm] = useState({ token_book_code: firstToken?.code || '', receipt_no: '', head_uuid: firstToken?.default_head_uuid || '', amount: '', donor_name: '', donor_phone: '', payment_mode: 'cash' })
-  const [state, setState] = useState({ busy: false, error: '', done: '' })
+  const [form, setForm] = useState({ token_book_code: firstToken?.code || '', receipt_no: suggestedReceipt(context, firstToken?.code), head_uuid: firstToken?.default_head_uuid || '', amount: '', donor_name: '', donor_phone: '', payment_mode: 'cash', bank_kind: 'upi', reference: '' })
+  const [state, setState] = useState({ busy: false, error: '', result: null })
   const heads = context.heads
   const fixedAmount = fixedHeadAmount(heads.find(row => row.uuid === form.head_uuid))
   const scope = fieldScope(context, bookUuid, 'collection')
+  // Fill the next printed receipt number whenever the field is empty (first load, after a save, after changing token book).
+  useEffect(() => {
+    setForm(current => current.receipt_no ? current : { ...current, receipt_no: suggestedReceipt(context, current.token_book_code) })
+  }, [context])
   const set = (name, value) => setForm(current => {
     const next = { ...current, [name]: value }
     if (name === 'head_uuid') next.amount = amountAfterHeadChange(current.amount, heads.find(row => row.uuid === value))
+    if (name === 'token_book_code') {
+      next.receipt_no = suggestedReceipt(context, value)
+      const book = context.token_books.find(row => row.code === value)
+      if (book?.default_head_uuid && !current.head_uuid) next.head_uuid = book.default_head_uuid
+    }
     return next
   })
   const submit = async (event) => {
     event.preventDefault()
-    setState({ busy: true, error: '', done: '' })
+    setState({ busy: true, error: '', result: null })
     try {
-      const body = { ...form, amount: fixedAmount || form.amount, donor_phone: normalizeCommitteePhone(form.donor_phone), head_uuid: form.head_uuid || null }
-      const data = await submitField(scope, `books/${bookUuid}/field/collections`, body)
-      setState({ busy: false, error: '', done: `${data.number} · ${rupees(data.amount)}` })
-      setForm(current => ({ ...current, receipt_no: current.receipt_no && /^\d+$/.test(current.receipt_no) ? String(Number(current.receipt_no) + 1) : '', amount: '', donor_name: '', donor_phone: '' }))
+      const mode = form.payment_mode === 'bank' ? form.bank_kind : form.payment_mode
+      const body = { token_book_code: form.token_book_code, receipt_no: form.receipt_no, head_uuid: form.head_uuid || null, amount: fixedAmount || form.amount,
+        donor_name: form.donor_name, donor_phone: normalizeCommitteePhone(form.donor_phone), payment_mode: mode, reference: form.payment_mode === 'bank' ? form.reference : '' }
+      const data = await submitField(scope, `books/${bookUuid}/field/receipts`, body)
+      setState({ busy: false, error: '', result: { ...data, online: mode === 'online' } })
+      setForm(current => ({ ...current, receipt_no: '', amount: '', donor_name: '', donor_phone: '', reference: '' }))
       onSaved?.()
     } catch (error) {
-      setState({ busy: false, error: error.message, done: '' })
+      setState({ busy: false, error: error.message, result: null })
     }
   }
+  const mode = form.payment_mode
   return <form onSubmit={submit} className="space-y-4">
     {context.token_books.length ? <Field k="tokenBook"><select className={input} value={form.token_book_code} onChange={e => set('token_book_code', e.target.value)}>
-      <option value="">—</option>{context.token_books.map(row => <option key={row.code} value={row.code}>{row.code} ({row.receipt_from}–{row.receipt_to})</option>)}</select></Field> : null}
-    <Field k="receipt"><input className={input} inputMode="numeric" value={form.receipt_no} onChange={e => set('receipt_no', e.target.value)}/></Field>
+      <option value="">—</option>{context.token_books.map(row => <option key={row.code} value={row.code}>{row.code} ({row.receipt_from}–{row.receipt_to}){row.next_receipt_no ? '' : ' · full'}</option>)}</select></Field> : null}
+    <Field k="receipt"><input className={input} inputMode="numeric" value={form.receipt_no} onChange={e => set('receipt_no', e.target.value)}/>
+      {form.token_book_code && form.receipt_no === suggestedReceipt(context, form.token_book_code) && form.receipt_no ? <span className="text-xs text-stone-600">അടുത്ത രസീത് · Next receipt suggested</span> : null}
+    </Field>
     <Field k="head"><select className={input} value={form.head_uuid} onChange={e => set('head_uuid', e.target.value)} required>
       <option value="">—</option>{heads.map(head => <option key={head.uuid} value={head.uuid}>{headLabel(head)}</option>)}</select></Field>
     <Field k="amount"><input className={input} inputMode="decimal" required readOnly={Boolean(fixedAmount)} value={fixedAmount || form.amount} onChange={e => set('amount', e.target.value)}/>
       {fixedAmount && <span className="text-xs text-stone-600">നിശ്ചിത തുക · Fixed price replaces any amount typed.</span>}
     </Field>
     <Field k="donor"><input className={input} value={form.donor_name} onChange={e => set('donor_name', e.target.value)}/></Field>
-    <Field k="phone"><input className={input} inputMode="tel" value={form.donor_phone} onChange={e => set('donor_phone', e.target.value)}/></Field>
-    <Field k="mode"><select className={input} value={form.payment_mode} onChange={e => set('payment_mode', e.target.value)}>
-      <option value="cash">പണം · Cash</option><option value="upi">UPI</option><option value="bank">ബാങ്ക് · Bank</option><option value="cheque">ചെക്ക് · Cheque</option></select></Field>
+    <Field k="phone"><input className={input} inputMode="tel" required={mode === 'later'} value={form.donor_phone} onChange={e => set('donor_phone', e.target.value)}/>
+      <span className="text-xs text-stone-600">രസീത് WhatsApp / SMS ആയി അയയ്ക്കും · Receipt is sent by WhatsApp or SMS</span></Field>
+    <fieldset><legend><L k="mode"/></legend>
+      <div className="mt-1 grid grid-cols-2 gap-2">{MODES.map(row => <button type="button" key={row.value} aria-pressed={mode === row.value} onClick={() => set('payment_mode', row.value)}
+        className={`rounded-xl px-2 py-3 text-sm font-semibold ${mode === row.value ? 'bg-orange-700 text-white' : 'border border-stone-300 bg-white'}`}>
+        <span className="block" lang="ml">{row.label[0]}</span><span className="block text-xs font-normal">{row.label[1]}</span></button>)}</div>
+    </fieldset>
+    {mode === 'bank' ? <>
+      <div className="grid grid-cols-3 gap-2">{BANK_KINDS.map(([value, label]) => <label key={value} className={`rounded-xl border p-2 text-center text-sm ${form.bank_kind === value ? 'border-orange-700 bg-orange-50 font-semibold' : 'border-stone-300 bg-white'}`}>
+        <input type="radio" className="sr-only" name="bank_kind" value={value} checked={form.bank_kind === value} onChange={() => set('bank_kind', value)}/>{label}</label>)}</div>
+      <label className="block"><span className="block text-base font-semibold">റഫറൻസ് നമ്പർ · Reference no.</span><span className="block text-xs text-stone-500">UPI ref / UTR / cheque no.</span>
+        <input className={input} required value={form.reference} onChange={e => set('reference', e.target.value)}/></label>
+    </> : null}
+    {mode === 'online' ? <p className="text-sm text-stone-600">Save to show a payment QR. The receipt is confirmed automatically when the payment arrives.</p> : null}
+    {mode === 'later' ? <p className="text-sm text-stone-600">A proforma invoice with a pay link is sent to the donor.</p> : null}
     <button className={button} disabled={state.busy}><L k="save"/></button>
-    {state.done ? <p className="rounded-lg bg-green-50 p-3 text-green-800" role="status">✓ {T.saved[0]} · {state.done}</p> : null}
+    {state.result ? <ReceiptResult key={state.result.invoice_uuid} result={state.result} bookUuid={bookUuid} onPaid={onSaved}/> : null}
     <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
   </form>
 }
@@ -231,6 +305,8 @@ function FieldExtra({ mode, bookUuid, context }) {
   </form>
 }
 
+const TABS = ['collect', 'handover', 'mine', 'sponsorship', 'materials']
+
 export default function CommitteeField() {
   const [session, setSession] = useState(null)
   const [committees, setCommittees] = useState([])
@@ -239,13 +315,26 @@ export default function CommitteeField() {
   const [tab, setTab] = useState('collect')
   const [error, setError] = useState('')
 
-  useEffect(() => { setSession(readCommitteeSession()) }, [])
+  useEffect(() => {
+    setSession(readCommitteeSession())
+    // Stable, shareable URL: /committee/field?book=<uuid>&tab=collect survives reloads.
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('book')) setBookUuid(params.get('book'))
+    if (TABS.includes(params.get('tab'))) setTab(params.get('tab'))
+  }, [])
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (bookUuid) params.set('book', bookUuid); else params.delete('book')
+    params.set('tab', tab)
+    const next = `${window.location.pathname}?${params}`
+    if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, '', next)
+  }, [bookUuid, tab])
   useEffect(() => {
     if (!session?.token) return
     committeeApi('committees').then(rows => {
       setCommittees(rows)
       const open = rows.flatMap(row => row.books).filter(book => book.status === 'open')
-      if (open.length === 1) setBookUuid(open[0].uuid)
+      setBookUuid(current => (current && open.some(book => book.uuid === current)) ? current : (open.length === 1 ? open[0].uuid : ''))
     }).catch(err => { setError(err.message); if (err.status === 401) setSession(null) })
   }, [session])
   const loadContext = useCallback(() => {
@@ -276,7 +365,7 @@ export default function CommitteeField() {
         <option value="">—</option>{books.map(book => <option key={book.uuid} value={book.uuid}>{book.name_ml || book.name}</option>)}</select></Field> : null}
       {current ? <>
         <nav className="mb-5 grid grid-cols-3 gap-2" aria-label="Field forms">
-          {['collect', 'handover', 'mine', 'sponsorship', 'materials'].map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)} className={`rounded-xl px-2 py-3 text-sm font-semibold ${tab === name ? 'bg-orange-700 text-white' : 'border border-stone-300 bg-white'}`}>{T[name][0]}</button>)}
+          {TABS.map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)} className={`rounded-xl px-2 py-3 text-sm font-semibold ${tab === name ? 'bg-orange-700 text-white' : 'border border-stone-300 bg-white'}`}>{T[name][0]}</button>)}
         </nav>
         {tab === 'collect' ? <CollectionForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
         {tab === 'handover' ? <HandoverForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
