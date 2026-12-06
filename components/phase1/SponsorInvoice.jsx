@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import { PublicShell } from '@/components/ui'
+import ListingReturnLink from '@/components/ListingReturnLink'
 import { clientApi, requireAuth } from '@/lib/client-api'
 
 export function InvoiceDocument({ invoice }) {
@@ -32,5 +33,5 @@ export default function SponsorInvoice() {
     if (!requireAuth(router, `/sponsor/orders/${code}/invoice`)) return
     clientApi(`me/sale-orders/${code}`).then(setOrder).catch(err => setError(err.message))
   }, [router, code])
-  return <PublicShell><main className="mx-auto max-w-3xl space-y-5 px-4 py-10"><Link className="text-saffron-700 print:hidden" href={`/sponsor/orders/${code}`}>Back to sponsorship</Link>{error && <p role="alert">{error}</p>}{order?.invoice ? <InvoiceDocument invoice={order.invoice}/> : <p role="status">{order ? 'The invoice is issued after payment is confirmed.' : 'Loading invoice…'}</p>}</main></PublicShell>
+  return <PublicShell><main className="mx-auto max-w-3xl space-y-5 px-4 py-10"><Link className="text-saffron-700 print:hidden" href={`/sponsor/orders/${code}`}>Back to sponsorship</Link>{error && <p role="alert">{error}</p>}{order?.invoice ? <><InvoiceDocument invoice={order.invoice}/><ListingReturnLink listing={order.listing}/></> : <p role="status">{order ? 'The invoice is issued after payment is confirmed.' : 'Loading invoice…'}</p>}</main></PublicShell>
 }

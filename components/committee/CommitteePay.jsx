@@ -2,6 +2,7 @@
 
 // Public proforma / receipt page reached from the WhatsApp/SMS link. Payment is confirmed only by the server.
 import { useCallback, useEffect, useState } from 'react'
+import ListingReturnLink from '@/components/ListingReturnLink'
 import { committeeApi, rupees } from '@/lib/committee-api'
 
 function postForm(url, fields) {
@@ -66,5 +67,6 @@ export default function CommitteePay({ token }) {
     {invoice.link_expired ? <p className="mt-4 rounded-lg bg-amber-50 p-3">This link has expired. Please ask the committee to resend it.</p> : null}
     {state.error ? <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-800">{state.error}</p> : null}
     <a className="mt-6 block text-center text-orange-800 underline" href={`/api/backend/committee/public/pay/${token}/pdf`}>PDF ഡൗൺലോഡ് · Download PDF</a>
+    {paid && <div className="mt-4 flex justify-center"><ListingReturnLink listing={invoice.committee}/></div>}
   </main>
 }
