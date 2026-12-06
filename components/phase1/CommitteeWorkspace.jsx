@@ -13,9 +13,13 @@ const templates = ['pooram', 'lakshadeepam', 'navarathri']
 const sections = {
   Income: 'entries', Heads: 'heads', Collections: 'remittances', 'Token books': 'token-books',
   Invoices: 'invoices', Expenses: 'bills', 'Donated stock': 'stock', Sponsorships: 'sponsorships',
-  Pledges: 'pledges', Reports: null, Members: 'members', Payees: 'parties',
+  Pledges: 'pledges', Budget: 'budget', Reports: null, Import: null, Members: 'members', 'Field sessions': 'sessions', Payees: 'parties',
 }
 const collectorSections = ['Collections', 'Donated stock', 'Sponsorships']
+const configureSections = ['Import']
+const adminSections = ['Field sessions']
+const committeeSections = ['Members', 'Field sessions', 'Payees']
+const tokenBookStatuses = [['issued', 'Issued'], ['closed', 'Closed (returned)'], ['cancelled', 'Cancelled']]
 
 const field = (name, label, props = {}) => ({ name, label, ...props })
 const optional = (name, label, props) => field(name, label, { optional: true, ...props })
@@ -95,7 +99,9 @@ const columns = {
   Income: ['entry_date', 'head', 'particulars', 'amount', 'status'],
   Heads: ['name_en', 'name_ml', 'kind', 'default_amount'],
   Collections: ['member', 'token_book', 'declared_total', 'recorded_total', 'cash_amount', 'bank_amount', 'status'],
-  'Token books': ['code', 'issued_to', 'receipt_from', 'receipt_to', 'recorded_total', 'status'],
+  'Token books': ['code', 'issued_to', 'receipt_from', 'receipt_to', 'receipts_used', 'recorded_total', 'status'],
+  Budget: ['head', 'amount', 'previous_actual', 'note'],
+  'Field sessions': ['member', 'role', 'device_label', 'last_used_at', 'expires_at', 'active'],
   Invoices: ['number', 'party_name', 'total', 'paid', 'balance', 'status'],
   Expenses: ['number', 'payee_name', 'amount', 'paid', 'due', 'status'],
   'Donated stock': ['name_en', 'unit', 'received', 'issued', 'balance'],
@@ -104,12 +110,14 @@ const columns = {
   Members: ['name', 'role', 'department', 'is_active'],
   Payees: ['name', 'kind', 'phone'],
 }
-const moneyColumns = new Set(['amount', 'paid', 'due', 'total', 'price', 'declared_total', 'recorded_total', 'cash_amount', 'bank_amount', 'default_amount'])
+const moneyColumns = new Set(['amount', 'paid', 'due', 'total', 'price', 'declared_total', 'recorded_total', 'cash_amount', 'bank_amount', 'default_amount', 'previous_actual'])
+const dateColumns = new Set(['last_used_at', 'expires_at'])
 
 function registerValue(register, key, value) {
   if (value == null) return '—'
   if (key === 'head' && typeof value === 'object') return value.name_en || value.name_ml || '—'
   if (moneyColumns.has(key) || (key === 'balance' && register === 'Invoices')) return rupees(value)
+  if (dateColumns.has(key)) return new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
   if (typeof value === 'boolean') return value ? 'Yes' : 'No'
   return key === 'status' || key === 'role' ? String(value).replaceAll('_', ' ') : String(value)
 }
@@ -144,9 +152,113 @@ function Reports({ base, book }) {
     </select></label>
     <div className="mt-3 flex gap-3">
       <button className="btn-p" onClick={() => download('xlsx')}>Download Excel</button>
-      {report.startsWith('reports/') && <button className="btn-g" onClick={() => download('pdf')}>Download PDF</button>}
+      <button className="btn-g" onClick={() => download('pdf')}>Download PDF (Malayalam)</button>
     </div>
     {error && <p role="alert">{error}</p>}
+  </div>
+}
+
+function CloseBook({ committee, book, after }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  if (book.status !== 'open') return <p className="text-sm">This event book is closed{book.closed_at ? ` (${new Date(book.closed_at).toLocaleDateString('en-IN')})` : ''}. Records are read-only.</p>
+  if (!['committee_admin', 'treasurer'].includes(committee.role)) return null
+  async function close() {
+    if (!window.confirm(`Close “${book.name}”? No further entries, bills or receipts can be added to this book. This cannot be undone here.`)) return
+    setBusy(true)
+    setError('')
+    try {
+      await clientApi(`committee/books/${book.uuid}/close`, { method: 'POST' })
+      after?.()
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <details className="card p-4"><summary>Close this event book</summary>
+    <p className="my-2 text-sm">Close the book after the festival accounts are final. Post or discard all draft entries first.</p>
+    <button className="btn-g" onClick={close} disabled={busy}>{busy ? 'Closing…' : 'Close event book'}</button>
+    {error && <p role="alert" className="mt-2 text-sm text-red-800">{error}</p>}
+  </details>
+}
+
+const importKinds = [['day-book', 'Day Book sheet (income and expense entries)'], ['budget', 'Budget sheet'], ['sponsorship', 'Programme / sponsorship sheet']]
+
+function ImportResult({ result }) {
+  if (!result) return null
+  const errors = Array.isArray(result.errors) ? result.errors : []
+  const counts = Object.entries(result).filter(([key, value]) => key !== 'errors' && (typeof value === 'number' || Array.isArray(value)))
+  return <div className="mt-3 grid gap-2 text-sm">
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">{counts.map(([key, value]) => <div key={key}>
+      <dt className="capitalize text-stone-600">{key.replaceAll('_', ' ')}</dt>
+      <dd className="font-semibold">{Array.isArray(value) ? (value.length ? value.join(', ') : '—') : value}</dd>
+    </div>)}</dl>
+    {errors.length > 0 && <div role="alert"><p className="font-semibold text-red-800">{errors.length} row{errors.length === 1 ? '' : 's'} could not be imported</p>
+      <ul className="list-disc pl-5">{errors.slice(0, 200).map((error, i) => <li key={i}>{error}</li>)}</ul></div>}
+  </div>
+}
+
+function WorkbookImport({ base, book }) {
+  const [file, setFile] = useState(null)
+  const [sheets, setSheets] = useState([])
+  const [kind, setKind] = useState('day-book')
+  const [sheet, setSheet] = useState('')
+  const [account, setAccount] = useState('CASH')
+  const [preview, setPreview] = useState(null)
+  const [done, setDone] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function send(extra) {
+    const body = new FormData()
+    body.append('file', file)
+    for (const [key, value] of Object.entries(extra)) body.append(key, value)
+    return clientApi(`${base}/import`, { method: 'POST', body })
+  }
+  async function run(step) {
+    setBusy(true)
+    setError('')
+    try {
+      if (step === 'sheets') {
+        const result = await send({})
+        setSheets(result.sheets || [])
+        setSheet(result.sheets?.[0] || '')
+        setPreview(null)
+        setDone(null)
+      } else {
+        const result = await send({ kind, sheet, account, dry_run: step === 'preview' ? 'true' : 'false' })
+        if (step === 'preview') { setPreview(result); setDone(null) } else { setDone(result); setPreview(null) }
+      }
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <div className="card grid gap-3 p-4">
+    <p className="text-sm">Upload the committee Excel workbook for <strong>{book.name}</strong>. Preview first: nothing is saved until you import. Importing the same sheet again never duplicates entries.</p>
+    <label className="grid gap-1 text-sm font-medium">Workbook (.xlsx)
+      <input className="input" type="file" accept=".xlsx,.xlsm" onChange={event => { setFile(event.target.files?.[0] || null); setSheets([]); setPreview(null); setDone(null) }}/>
+    </label>
+    <div><button className="btn-g" disabled={!file || busy} onClick={() => run('sheets')}>{busy && !sheets.length ? 'Reading…' : 'Read sheets'}</button></div>
+    {sheets.length > 0 && <div className="grid gap-3 sm:grid-cols-3">
+      <label className="grid gap-1 text-sm font-medium">What to import<select className="input" value={kind} onChange={event => { setKind(event.target.value); setPreview(null) }}>
+        {importKinds.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+      <label className="grid gap-1 text-sm font-medium">Sheet<select className="input" value={sheet} onChange={event => { setSheet(event.target.value); setPreview(null) }}>
+        {sheets.map(name => <option key={name} value={name}>{name}</option>)}
+      </select></label>
+      {kind === 'day-book' && <label className="grid gap-1 text-sm font-medium">Account for Debit / Credit columns
+        <input className="input" value={account} maxLength={20} onChange={event => { setAccount(event.target.value.toUpperCase()); setPreview(null) }}/>
+      </label>}
+    </div>}
+    {sheets.length > 0 && <div className="flex flex-wrap gap-3">
+      <button className="btn-g" disabled={busy || !sheet} onClick={() => run('preview')}>{busy ? 'Working…' : 'Preview import'}</button>
+      <button className="btn-p" disabled={busy || !preview} onClick={() => run('commit')}>Import now</button>
+    </div>}
+    {preview && <div><h3 className="font-semibold">Preview (not saved)</h3><ImportResult result={preview.result}/></div>}
+    {done && <div role="status"><h3 className="font-semibold">Imported</h3><ImportResult result={done.result}/></div>}
+    {error && <p role="alert" className="text-sm text-red-800">{error}</p>}
   </div>
 }
 
@@ -157,11 +269,11 @@ function BookWorkspace({ committee, book, section }) {
   const configure = book.status === 'open' && ['committee_admin', 'treasurer'].includes(role)
   const write = book.status === 'open' && ['committee_admin', 'treasurer', 'accountant'].includes(role)
   const collect = write || (book.status === 'open' && role === 'collector')
-  const needsHeads = ['Income', 'Token books', 'Invoices', 'Expenses', 'Sponsorships'].includes(section)
+  const needsHeads = ['Income', 'Token books', 'Invoices', 'Expenses', 'Sponsorships', 'Budget'].includes(section)
   const heads = useResource(needsHeads && role !== 'collector' ? `${base}/heads` : null)
   const members = useResource(section === 'Token books' || (section === 'Donated stock' && write) ? `${root}/members` : null)
   const accounts = useResource(section === 'Income' ? `${base}/accounts` : null)
-  const source = ['Members', 'Payees'].includes(section) ? root : base
+  const source = committeeSections.includes(section) ? root : base
   const path = sections[section] && `${source}/${sections[section]}`
   const data = useResource(section === 'Income' ? `${path}?kind=income` : path)
   const pending = useResource(section === 'Collections' ? `${base}/reports/pending-cash` : null)
@@ -213,12 +325,18 @@ function BookWorkspace({ committee, book, section }) {
     ], { path: `${base}/pledges`, transform: values => ({ ...values, item_uuid: row.uuid }), idempotent: true,
       after: pledge => { refresh(); if (payLink(pledge)) setPledgeLink(payLink(pledge)) },
     })}</details>
+    if (section === 'Token books' && configure) return <details><summary>Reissue or close</summary>{form('Save token book', [
+      optional('issued_to_uuid', 'Reissue to (blank keeps the current collector)', { options: memberOptions }),
+      field('status', 'Status', { options: tokenBookStatuses, initial: row.status }), optional('notes', 'Note', { maxLength: 255, initial: row.notes || '' }),
+    ], { method: 'PATCH', path: `${path}/${row.uuid}` })}</details>
+    if (section === 'Field sessions' && row.active) return form('Revoke session', [], { path: `${path}/${row.uuid}/revoke` })
     if (section === 'Pledges' && payLink(row)) return <Link className="underline" href={payLink(row)}>View pay link</Link>
     return null
   }
   const [pledgeLink, setPledgeLink] = useState('')
 
   if (section === 'Reports') return <Reports base={base} book={book}/>
+  if (section === 'Import') return <WorkbookImport base={base} book={book}/>
   return <>
     {section === 'Members' && role === 'committee_admin' && form('Add committee member', [
       person, field('mobile_e164', 'Mobile with country code', { type: 'tel', placeholder: '+91…' }), field('role', 'Role', { options: choices(roles) }), optional('department', 'Department'),
@@ -237,6 +355,11 @@ function BookWorkspace({ committee, book, section }) {
       field('code', 'Book code'), field('receipt_from', 'First receipt', { type: 'number', min: 1 }),
       field('receipt_to', 'Last receipt', { type: 'number', min: 1 }), field('issued_to_uuid', 'Collector', { options: memberOptions }), head('income'),
     ], { transform: ({ head_uuid, ...values }) => ({ ...values, default_head_uuid: head_uuid }) })}
+    {section === 'Budget' && configure && form('Save budget line', [
+      field('head_uuid', 'Head', { options: (heads.value || []).filter(item => item.is_active).map(item => [item.uuid, `${item.kind === 'income' ? 'Income' : 'Expense'} · ${item.name_ml || item.name_en}`]) }),
+      amount('amount', 'Budget amount (₹)'), optional('previous_actual', 'Last year actual (₹)', { type: 'number', min: 0, step: '0.01' }), optional('note', 'Note', { maxLength: 255 }),
+    ])}
+    {section === 'Field sessions' && <p className="text-sm">Collectors stay signed in on their phone for 60 days. Revoke a session if a phone is lost or a collector leaves; they must sign in again with an OTP.</p>}
     {section === 'Invoices' && write && form('Issue proforma invoice', [
       head('income'), field('party_name', 'Payer name'), optional('party_phone', 'Mobile number', { type: 'tel' }),
       field('description', 'Description'), amount(),
@@ -273,7 +396,7 @@ function BookWorkspace({ committee, book, section }) {
       </p>)}
     </div>}
     {[data.error, heads.error, accounts.error, members.error, pending.error, partyOptions.error, downloadError].filter(Boolean).map((error, i) => <p key={i} role="alert" className="text-red-800">{error}</p>)}
-    {data.loading && !data.value ? <p role="status">Loading records…</p> : !data.error && <Register name={section} rows={rows} actions={['Heads', 'Income', 'Collections', 'Members', 'Invoices', 'Expenses', 'Sponsorships', 'Pledges'].includes(section) ? editableActions : null}/>}
+    {data.loading && !data.value ? <p role="status">Loading records…</p> : !data.error && <Register name={section} rows={rows} actions={['Heads', 'Income', 'Collections', 'Members', 'Invoices', 'Expenses', 'Sponsorships', 'Pledges', 'Token books', 'Field sessions'].includes(section) ? editableActions : null}/>}
   </>
 }
 
@@ -284,7 +407,9 @@ export default function CommitteeWorkspace({ embedded = false, listingUuid = '' 
   const [currentSection, setSection] = useState('')
   const committee = committees.value?.find(item => item.listing_uuid === (festival || listingUuid)) || committees.value?.[0]
   const book = committee?.books.find(item => item.uuid === eventBook) || committee?.books[0]
-  const available = committee?.role === 'collector' ? collectorSections : Object.keys(sections)
+  const available = committee?.role === 'collector' ? collectorSections : Object.keys(sections).filter(item =>
+    (!configureSections.includes(item) || (book?.status === 'open' && ['committee_admin', 'treasurer'].includes(committee?.role)))
+    && (!adminSections.includes(item) || committee?.role === 'committee_admin'))
   const section = available.includes(currentSection) ? currentSection : available[0]
   const Container = embedded ? 'div' : 'main'
   const workspace = <Container className="mx-auto w-full max-w-6xl space-y-4 px-4 py-8">
@@ -313,6 +438,7 @@ export default function CommitteeWorkspace({ embedded = false, listingUuid = '' 
       {book && <>
         <nav aria-label="Committee workspace sections" className="flex flex-wrap gap-2">{available.map(item =>
           <button key={item} aria-pressed={section === item} className={section === item ? 'btn-p' : 'btn-g'} onClick={() => setSection(item)}>{item}</button>)}</nav>
+        <CloseBook committee={committee} book={book} after={committees.reload}/>
         <h2 className="text-xl font-semibold">{section}</h2>
         <BookWorkspace key={`${book.uuid}-${section}`} committee={committee} book={book} section={section}/>
       </>}
