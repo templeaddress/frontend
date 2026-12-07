@@ -14,7 +14,7 @@ const templates = ['pooram', 'lakshadeepam', 'navarathri']
 const sections = {
   Income: 'entries', Heads: 'heads', Collections: 'remittances', 'Token books': 'token-books',
   Invoices: 'invoices', Expenses: 'bills', 'Donated stock': 'stock', Sponsorships: 'sponsorships',
-  Pledges: 'pledges', Budget: 'budget', Reports: null, Import: null, Members: 'members', 'Field sessions': 'sessions', Payees: 'parties',
+  'Programme Reservations': 'programme-reservations', Budget: 'budget', Reports: null, Import: null, Members: 'members', 'Field sessions': 'sessions', Payees: 'parties',
 }
 const collectorSections = ['Collections', 'Donated stock', 'Sponsorships']
 const configureSections = ['Import']
@@ -22,10 +22,10 @@ const adminSections = ['Field sessions']
 const committeeSections = ['Members', 'Field sessions', 'Payees']
 const sectionGroups = {
   Accounts: ['Income', 'Collections', 'Invoices', 'Expenses', 'Budget', 'Reports'],
-  Festival: ['Donated stock', 'Sponsorships', 'Pledges'],
+  Festival: ['Donated stock', 'Sponsorships', 'Programme Reservations'],
   Setup: ['Heads', 'Token books', 'Members', 'Field sessions', 'Payees', 'Import'],
 }
-const sectionLabel = section => section === 'Heads' ? 'Income and expense categories' : section
+const sectionLabel = section => section === 'Heads' ? 'Income and expense categories' : section === 'Sponsorships' ? 'Programme Sponsorships' : section
 const tokenBookStatuses = [['issued', 'Issued'], ['closed', 'Closed (returned)'], ['cancelled', 'Cancelled']]
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' })
 const money = value => currency.format(Number(value))
@@ -120,7 +120,7 @@ const columns = {
   Expenses: ['number', 'payee_name', 'amount', 'paid', 'due', 'status'],
   'Donated stock': ['name_en', 'unit', 'received', 'issued', 'balance'],
   Sponsorships: ['name_en', 'event_date', 'price', 'free_full', 'free_half'],
-  Pledges: ['item', 'sponsor_name', 'share_percent', 'amount', 'status'],
+  'Programme Reservations': ['item', 'sponsor_name', 'share_percent', 'amount', 'status'],
   Members: ['name', 'role', 'department', 'is_active'],
   Payees: ['name', 'kind', 'phone'],
 }
@@ -406,23 +406,31 @@ function BookWorkspace({ committee, book, section }) {
         ], { path: `${path}/${row.uuid}/payments`, idempotent: true, compact: true })}</details>}
       </>
     }
-    if (section === 'Sponsorships' && collect && !row.sold_out && row.is_active !== false) return <details><summary>Record pledge</summary>{form('Save pledge', [
+    if (section === 'Sponsorships') return <div className="space-y-2">
+      {configure && <details><summary>Edit public programme details</summary>{form('Save programme details', [
+        { ...english, initial: row.name_en }, { ...malayalam, initial: row.name_ml },
+        optional('event_date', 'Festival day', { type: 'date', initial: row.event_date }),
+        optional('time_text', 'Programme time', { initial: row.time_text }),
+        field('is_public', 'Publish on festival page', { options: [['true', 'Yes'], ['false', 'No']], initial: String(row.is_public) }),
+      ], { method: 'PATCH', path: `${path}/${row.uuid}`, transform: values => ({ name_ml: '', event_date: null, time_text: '', ...values }) })}</details>}
+      {collect && !row.sold_out && row.is_active !== false && <details><summary>Record programme sponsorship</summary>{form('Save programme sponsorship', [
       field('sponsor_name', 'Sponsor display name', { maxLength: 160 }), optional('sponsor_phone', 'Mobile number', { type: 'tel' }),
       field('share_percent', 'Share', { options: [[100, 'Full'], [50, 'Half']].filter(([value]) => value === 100 ? row.free_full : row.free_half), initial: row.free_full ? '100' : '50' }),
       ...(row.price == null ? [amount()] : []),
-    ], { path: `${base}/pledges`, transform: values => ({ ...values, item_uuid: row.uuid }), idempotent: true,
-      after: pledge => { refresh(); if (payLink(pledge)) setPledgeLink(payLink(pledge)) },
-    })}</details>
+    ], { path: `${base}/programme-reservations`, transform: values => ({ ...values, item_uuid: row.uuid }), idempotent: true,
+      after: reservation => { refresh(); if (payLink(reservation)) setPledgeLink(payLink(reservation)) },
+    })}</details>}
+    </div>
     if (section === 'Token books' && configure) return <details><summary>Reissue or close</summary>{form('Save token book', [
       optional('issued_to_uuid', 'Reissue to (blank keeps the current collector)', { options: memberOptions }),
       field('status', 'Status', { options: tokenBookStatuses, initial: row.status }), optional('notes', 'Note', { maxLength: 255, initial: row.notes || '' }),
     ], { method: 'PATCH', path: `${path}/${row.uuid}` })}</details>
     if (section === 'Field sessions' && row.active) return form('Revoke session', [], { path: `${path}/${row.uuid}/revoke` })
-    if (section === 'Pledges') return <>
+    if (section === 'Programme Reservations') return <>
       {payLink(row) && <Link className="underline" href={payLink(row)}>View pay link</Link>}
-      {write && ['held', 'confirmed'].includes(row.status) && Number(row.invoice?.paid || 0) === 0 && <details><summary>Pledge options</summary>
-        {form('Cancel pledge', [field('reason', 'Reason', { maxLength: 255 })], {
-          path: `${path}/${row.uuid}/cancel`, confirmation: 'Cancel this pledge and release its sponsorship share?',
+      {write && ['held', 'confirmed'].includes(row.status) && Number(row.invoice?.paid || 0) === 0 && <details><summary>Reservation options</summary>
+        {form('Cancel reservation', [field('reason', 'Reason', { maxLength: 255 })], {
+          path: `${path}/${row.uuid}/cancel`, confirmation: 'Cancel this programme reservation and release its share?',
         })}</details>}
     </>
     return null
@@ -476,7 +484,7 @@ function BookWorkspace({ committee, book, section }) {
         ...(write ? [optional('issued_to_uuid', 'Issued to', { options: memberOptions }), optional('department', 'Department')] : []),
       ], { path: `${path}/movements`, idempotent: true })}
     </>}
-    {section === 'Sponsorships' && configure && form('Add sponsorship', [
+    {section === 'Sponsorships' && configure && form('Add programme sponsorship', [
       field('code', 'Item code'), english, malayalam, head('income'), amount('price', 'Full share price (₹)'),
       field('category', 'Type', { options: choices(['day_sponsor', 'programme_slot', 'elephant', 'annadanam', 'kanji', 'brochure_page', 'led_wall', 'pooja_package', 'custom']) }),
       optional('event_date', 'Festival day', { type: 'date' }), optional('time_text', 'Programme time'),
@@ -484,7 +492,7 @@ function BookWorkspace({ committee, book, section }) {
       field('allow_half', 'Allow half shares', { options: [['true', 'Yes'], ['false', 'No']], initial: 'true' }),
       field('is_public', 'Publish on festival page', { options: [['true', 'Yes'], ['false', 'No']], initial: 'true' }),
     ])}
-    {section === 'Sponsorships' && pledgeLink && <Link className="underline" href={pledgeLink}>Open the new pledge’s pay link</Link>}
+    {section === 'Sponsorships' && pledgeLink && <Link className="underline" href={pledgeLink}>Open the programme payment link</Link>}
     {section === 'Collections' && Array.isArray(pending.value) && <div className="card p-4"><h3 className="font-semibold">Pending cash</h3>
       {pending.value.length === 0 && <p>No cash awaiting handover.</p>}
       {pending.value.map(row => <div key={row.member_uuid} className="mt-3 border-t pt-3 text-sm">
@@ -525,7 +533,7 @@ function BookWorkspace({ committee, book, section }) {
       </div>
     </form>}
     {[data.error, heads.error, accounts.error, members.error, pending.error, partyOptions.error, budgetSummary.error, downloadError].filter(Boolean).map((error, i) => <p key={i} role="alert" className="text-red-800">{error}</p>)}
-    {data.loading && !data.value ? <p role="status">Loading records…</p> : !data.error && <Register name={section} rows={rows} actions={['Heads', 'Income', 'Collections', 'Members', 'Invoices', 'Expenses', 'Sponsorships', 'Pledges', 'Token books', 'Field sessions'].includes(section) ? editableActions : null}/>}
+    {data.loading && !data.value ? <p role="status">Loading records…</p> : !data.error && <Register name={section} rows={rows} actions={['Heads', 'Income', 'Collections', 'Members', 'Invoices', 'Expenses', 'Sponsorships', 'Programme Reservations', 'Token books', 'Field sessions'].includes(section) ? editableActions : null}/>}
     {paged && (data.value?.count != null || page > 1) && <nav aria-label={`${section} pages`} className="flex flex-wrap items-center gap-3 py-2">
       <button className="btn-g" disabled={page === 1 || data.loading} onClick={() => setPage(page - 1)}>Previous</button>
       <span className="text-sm">Page {page}{data.value?.count != null && ` · ${data.value.count} records`}</span>
@@ -568,6 +576,12 @@ export default function CommitteeWorkspace({ embedded = false, listingUuid = '' 
           field('year', 'Year', { type: 'number', min: 2000, max: 2100 }), optional('starts_on', 'Start date', { type: 'date' }),
           optional('ends_on', 'End date', { type: 'date' }), optional('template', 'Day Book head template', { options: choices(templates) }),
         ]} after={created => { setEventBook(created.uuid); committees.reload() }}/>
+        {book?.status === 'open' && <div className="mt-3">
+          {book.public_programme_sponsorships ? <p className="text-sm font-semibold">This event book supplies public programme sponsorships.</p> :
+            <EntryForm key={book.uuid} label="Use this event book for public programme sponsorships"
+              path={`committee/books/${book.uuid}/publish-programme-sponsorships`} fields={[]} after={committees.reload}
+              confirmation="Use this event book on the festival’s public Programme Sponsorships tab?"/>}
+        </div>}
         {book?.status === 'open' && <CloseBook committee={committee} book={book} after={committees.reload}/>}
       </details>}
       {book && <>
@@ -580,7 +594,10 @@ export default function CommitteeWorkspace({ embedded = false, listingUuid = '' 
           </div>
         })}</nav>
         {book.status !== 'open' && <CloseBook committee={committee} book={book} after={committees.reload}/>}
-        <h2 className="text-xl font-semibold">{sectionLabel(section)}</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xl font-semibold">{sectionLabel(section)}</h2>
+          {section === 'Sponsorships' && <Link className="btn-g" href={`/festival/${committee.code}?tab=programme-sponsorships`}>View public programme sponsorships</Link>}
+        </div>
         <BookWorkspace key={`${book.uuid}-${section}`} committee={committee} book={book} section={section}/>
       </>}
     </>}

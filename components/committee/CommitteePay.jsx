@@ -87,6 +87,8 @@ export default function CommitteePay({ token }) {
     <section className="mt-4 space-y-2 rounded-2xl bg-white p-5 shadow-sm">
       <ReceiptIdentity details={branding} title={paid ? 'രസീത് · Receipt' : 'പ്രൊഫോമ ഇൻവോയ്സ് · Proforma invoice'} number={invoice.number} numberLabel={paid ? 'Receipt No:' : 'Invoice No:'}/>
       <p className="text-sm text-stone-500">{invoice.book}</p>
+      {invoice.programme_sponsorship && <p className="text-sm font-semibold">Festival programme sponsorship</p>}
+      {invoice.payment_recipient && invoice.can_pay_online && <p className="text-sm">Payment to {invoice.payment_recipient}</p>}
       <p className="font-semibold">{invoice.party_name}</p>
       <ul className="divide-y">{invoice.lines.map((line, index) => <li key={index} className="flex justify-between py-2"><span>{line.description_ml || line.description}</span><span>{rupees(line.amount)}</span></li>)}</ul>
       <p className="flex justify-between font-semibold"><span>ആകെ · Total</span><span>{rupees(invoice.total)}</span></p>

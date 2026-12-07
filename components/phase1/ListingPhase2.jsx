@@ -23,7 +23,7 @@ export function SponsorPanel({ listing }) {
   if (!data) return null
   return <>
     {data.sponsors.map(row => <div key={row.uuid} className="card p-4"><p className="mb-2 text-xs text-brown-500">Sponsored · {row.title}</p>{row.media_url && <img src={row.media_url} alt={`${row.title} sponsor banner`} className="w-full rounded-xl" loading="lazy"/>}{row.placements?.includes('sponsor_page') && <Link href={`/sponsors/${row.uuid}`} className="mb-2 block text-sm underline">About this sponsor</Link>}{row.message && <p className="mt-2 text-sm">{row.message}</p>}{/^https?:\/\//.test(row.click_url || '') && <a href={row.click_url} rel="sponsored noopener noreferrer" target="_blank" className="text-sm underline">Visit sponsor</a>}</div>)}
-    {data.slot_available && <Link href={`/sponsor?${checkout}`} className="block rounded-2xl border-2 border-dashed border-brown-200 p-4 text-sm hover:bg-white"><b>Sponsor slot available</b><span className="block text-brown-500">Support this {listing.listing_type} with the recognition included in your package.</span></Link>}
+    {data.slot_available && <Link href={`/sponsor?${checkout}`} className="block rounded-2xl border-2 border-dashed border-brown-200 p-4 text-sm hover:bg-white"><b>TempleAddress Plans & Advertising</b><span className="block text-brown-500">Fund a TempleAddress plan for this {listing.listing_type} with an advertising package.</span></Link>}
   </>
 }
 

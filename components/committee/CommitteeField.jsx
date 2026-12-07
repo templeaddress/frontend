@@ -16,7 +16,7 @@ const T = {
   handover: ['പണം ഏൽപ്പിക്കൽ', 'Hand over cash'],
   mine: ['എന്റെ കണക്ക്', 'My cash'],
   materials: ['സാധനങ്ങൾ', 'Materials'],
-  sponsorship: ['സ്പോൺസർഷിപ്പ്', 'Sponsorship'],
+  sponsorship: ['പരിപാടി സ്പോൺസർഷിപ്പ്', 'Programme sponsorship'],
   material: ['സാധനം', 'Material'],
   quantity: ['അളവ്', 'Quantity'],
   item: ['പരിപാടി / പരസ്യം', 'Programme or advertisement'],
@@ -314,7 +314,7 @@ function FieldExtra({ mode, bookUuid, context }) {
       const body = materials
         ? { ...values, kind: 'in', donor_phone: normalizeCommitteePhone(values.donor_phone) }
         : { ...values, amount: values.amount || null, sponsor_phone: normalizeCommitteePhone(values.sponsor_phone) }
-      const saved = await submitField(scope, `${base}/${materials ? 'stock/movements' : 'pledges'}`, body)
+      const saved = await submitField(scope, `${base}/${materials ? 'stock/movements' : 'programme-reservations'}`, body)
       form.reset()
       select('')
       setState({ busy: false, error: '', done: materials ? `${saved.item} · ${saved.quantity}` : saved.invoice.number, link: saved.invoice?.pay_url })
