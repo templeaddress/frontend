@@ -58,7 +58,7 @@ function useResource(path) {
   }
 }
 
-function EntryForm({ label, path, fields, after, transform, method = 'POST', idempotent = false, confirmation }) {
+function EntryForm({ label, path, fields, after, transform, method = 'POST', idempotent = false, confirmation, compact = false }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [failure, setFailure] = useState('')
@@ -86,13 +86,17 @@ function EntryForm({ label, path, fields, after, transform, method = 'POST', ide
       setMessage('Saved.')
       after?.(result)
     } catch (error) {
-      setFailure(error.message)
+      const details = Object.entries(error.fields || {}).flatMap(([name, messages]) =>
+        [messages].flat(Infinity).filter(value => typeof value === 'string' && value.trim())
+          .map(value => `${fields.find(item => item.name === name)?.label || name.replaceAll('_', ' ')}: ${value}`)
+      )
+      setFailure(details.length ? details.join(' ') : error.message)
     } finally {
       setBusy(false)
     }
   }
   return <form className="card my-3 p-4" onSubmit={submit} aria-label={label}>
-    {fields.length > 0 && <div className={`mb-3 grid gap-3 ${fields.length > 1 ? 'sm:grid-cols-2 lg:grid-cols-3' : ''}`}>{fields.map(({ name, label: caption, options, optional: notRequired, initial, ...props }) =>
+    {fields.length > 0 && <div className={`mb-3 grid gap-3 ${fields.length > 1 && !compact ? 'sm:grid-cols-2 lg:grid-cols-3' : ''}`}>{fields.map(({ name, label: caption, options, optional: notRequired, initial, ...props }) =>
       <label key={name} className="grid gap-1 text-sm font-medium">{caption}
         {options ? <select className="input" name={name} required={!notRequired} defaultValue={initial || ''}>
           <option value="">{notRequired ? 'None' : 'Select'}</option>
@@ -399,7 +403,7 @@ function BookWorkspace({ committee, book, section }) {
         }}>Download bill photo</button>}
         {write && due > 0 && !['cancelled', 'draft'].includes(row.status) && <details className="group"><ActionSummary>Record payment</ActionSummary>{form('Save payment', [
           { ...paymentFields[0], max: due }, ...paymentFields.slice(1),
-        ], { path: `${path}/${row.uuid}/payments`, idempotent: true })}</details>}
+        ], { path: `${path}/${row.uuid}/payments`, idempotent: true, compact: true })}</details>}
       </>
     }
     if (section === 'Sponsorships' && collect && !row.sold_out && row.is_active !== false) return <details><summary>Record pledge</summary>{form('Save pledge', [
