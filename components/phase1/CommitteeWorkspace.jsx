@@ -381,6 +381,10 @@ function BookWorkspace({ committee, book, section }) {
       const due = Number(row.balance ?? row.due)
       return <>
         {payLink(row) && <Link className="underline" href={payLink(row)}>View pay link or receipts</Link>}
+        {section === 'Invoices' && write && row.party_phone && ['issued', 'partially_paid', 'paid'].includes(row.status) &&
+          <details><summary>Send to donor</summary>{form(row.status === 'paid' ? 'Queue receipt link' : 'Queue payment link', [], {
+            path: `${path}/${row.uuid}/resend`, confirmation: 'Send this link to the donor using the configured notification channels?',
+          })}</details>}
         {configure && row.status !== 'draft' && <PaymentHistory key={`${row.uuid}:${row.paid}`} path={`${path}/${row.uuid}`} after={refresh}/>}
         {row.has_attachment && <button className="btn-g" onClick={() => {
           setDownloadError('')
