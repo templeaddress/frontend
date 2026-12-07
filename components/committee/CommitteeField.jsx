@@ -41,10 +41,10 @@ const T = {
   pending: ['കൈവശമുള്ള പണം', 'Cash with you'],
   logout: ['ലോഗ്ഔട്ട്', 'Log out'],
 }
-const L = ({ k }) => <span><span className="block text-base font-semibold" lang="ml">{T[k][0]}</span><span className="block text-xs text-stone-500">{T[k][1]}</span></span>
+const L = ({ k, onDark = false }) => <span><span className="block text-base font-semibold" lang="ml">{T[k][0]}</span><span lang="en" className={`block text-xs ${onDark ? 'text-white' : 'text-stone-700'}`}>{T[k][1]}</span></span>
 
 const input = 'mt-1 w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-lg focus:border-orange-600 focus:outline-none'
-const button = 'w-full rounded-xl bg-orange-700 px-4 py-4 text-lg font-semibold text-white disabled:opacity-50'
+const button = 'w-full rounded-xl bg-orange-700 px-4 py-4 text-lg font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-800 disabled:bg-stone-600'
 
 function Field({ k, children }) {
   return <label className="block"><L k={k}/>{children}</label>
@@ -72,8 +72,22 @@ function Login({ onDone }) {
   const [choices, setChoices] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const e164 = mobile.startsWith('+') ? mobile : `+91${mobile.replace(/\D/g, '')}`
+  const [resendSeconds, setResendSeconds] = useState(0)
+  let e164 = ''
+  try { e164 = normalizeCommitteePhone(mobile) } catch { /* keep the request disabled for invalid numbers */ }
+  const waiting = resendSeconds > 0
+  useEffect(() => {
+    if (!waiting) return
+    const timer = window.setInterval(() => setResendSeconds(seconds => Math.max(0, seconds - 1)), 1000)
+    return () => window.clearInterval(timer)
+  }, [waiting])
   const run = async (task) => { setBusy(true); setError(''); try { await task() } catch (err) { setError(err.message) } finally { setBusy(false) } }
+  const requestCode = () => run(async () => {
+    const next = await committeeApi('auth/otp/request', { method: 'POST', session: null, body: { mobile_e164: e164 } })
+    setChallenge(next)
+    setOtp('')
+    setResendSeconds(30)
+  })
   const finish = (data) => {
     if (data.choose_committee) { setChoices(data); return }
     saveCommitteeSession({ token: data.token, member: data.member, committee: data.committee, expires_at: data.expires_at })
@@ -83,15 +97,24 @@ function Login({ onDone }) {
   if (choices) return <div className="space-y-3">{choices.choose_committee.map(row => (
     <button key={row.listing_uuid} className={button} disabled={busy} onClick={() => run(async () => finish(await committeeApi('auth/otp/verify', { method: 'POST', session: null, body: { mobile_e164: e164, pick_token: choices.pick_token, listing_uuid: row.listing_uuid, device_label: device } })))}>
       {row.name_ml || row.name_en} · {row.role}
-    </button>))}</div>
+    </button>))}
+    {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
+    <button type="button" className="min-h-11 px-2 underline" disabled={busy} onClick={() => { setChoices(null); setChallenge(null); setOtp(''); setError('') }}>Start again</button>
+  </div>
   return <div className="space-y-4">
     {!challenge ? <>
       <Field k="mobile"><input className={input} inputMode="tel" autoComplete="tel" value={mobile} onChange={e => setMobile(e.target.value)} placeholder="9876543210"/></Field>
-      <button className={button} disabled={busy || e164.length < 12} onClick={() => run(async () => setChallenge(await committeeApi('auth/otp/request', { method: 'POST', session: null, body: { mobile_e164: e164 } })))}><L k="sendOtp"/></button>
+      <button className={button} disabled={busy || !e164} onClick={requestCode}><L k="sendOtp" onDark/></button>
     </> : <>
-      {challenge.debug_otp ? <p className="rounded-lg bg-amber-50 p-2 text-sm">Local test OTP: {challenge.debug_otp}</p> : null}
+      <p role="status" lang="en" className="text-sm text-stone-700">{challenge.debug_otp
+        ? <>Local test OTP for {challenge.destination}: <strong>{challenge.debug_otp}</strong></>
+        : <>If {challenge.destination} is registered with a committee, a code has been sent.</>}</p>
       <Field k="otp"><input className={`${input} tracking-[0.5em]`} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/\D/g, ''))}/></Field>
-      <button className={button} disabled={busy || otp.length !== 6} onClick={() => run(async () => finish(await committeeApi('auth/otp/verify', { method: 'POST', session: null, body: { mobile_e164: e164, challenge_uuid: challenge.challenge_uuid, otp, device_label: device } })))}><L k="verify"/></button>
+      <button className={button} disabled={busy || otp.length !== 6} onClick={() => run(async () => finish(await committeeApi('auth/otp/verify', { method: 'POST', session: null, body: { mobile_e164: e164, challenge_uuid: challenge.challenge_uuid, otp, device_label: device } })))}><L k="verify" onDark/></button>
+      <div className="flex flex-wrap justify-between gap-2 text-sm" lang="en">
+        <button type="button" className="min-h-11 px-2 underline" disabled={busy} onClick={() => { setChallenge(null); setOtp(''); setError('') }}>Change number</button>
+        <button type="button" className="min-h-11 px-2 underline disabled:text-stone-600" disabled={busy || waiting} onClick={requestCode}>{waiting ? `Resend code in ${resendSeconds}s` : 'Resend code'}</button>
+      </div>
     </>}
     {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p> : null}
   </div>
@@ -208,7 +231,7 @@ function CollectionForm({ context, bookUuid, onSaved }) {
     </> : null}
     {mode === 'online' ? <p className="text-sm text-stone-600">Save to show a payment QR. The receipt is confirmed automatically when the payment arrives.</p> : null}
     {mode === 'later' ? <p className="text-sm text-stone-600">A proforma invoice with a pay link is sent to the donor.</p> : null}
-    <button className={button} disabled={state.busy}><L k="save"/></button>
+    <button className={button} disabled={state.busy}><L k="save" onDark/></button>
     {state.result ? <ReceiptResult key={state.result.invoice_uuid} result={state.result} bookUuid={bookUuid} onPaid={onSaved}/> : null}
     <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
   </form>
@@ -244,7 +267,7 @@ function HandoverForm({ context, bookUuid, onSaved }) {
     <Field k="bank"><input className={input} inputMode="decimal" value={form.bank_amount} onChange={e => set('bank_amount', e.target.value)}/></Field>
     {Number(form.bank_amount) > 0 ? <Field k="bankRef"><input className={input} value={form.bank_reference} onChange={e => set('bank_reference', e.target.value)} required/></Field> : null}
     <label className="flex items-center gap-3 rounded-xl border border-stone-300 p-3"><input type="checkbox" className="h-6 w-6" checked={form.close_token_book} onChange={e => set('close_token_book', e.target.checked)}/><L k="closeBook"/></label>
-    <button className={button} disabled={state.busy}><L k="save"/></button>
+    <button className={button} disabled={state.busy}><L k="save" onDark/></button>
     {state.done ? <p className="rounded-lg bg-amber-50 p-3" role="status">{state.done}</p> : null}
     <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
   </form>
@@ -298,7 +321,7 @@ function FieldExtra({ mode, bookUuid, context }) {
     {!materials && item?.price == null && selected && <Field k="amount"><input className={input} name="amount" inputMode="decimal" required/></Field>}
     <Field k={materials ? 'donor' : 'sponsor'}><input className={input} name={materials ? 'donor_name' : 'sponsor_name'} required={!materials}/></Field>
     <Field k="phone"><input className={input} name={materials ? 'donor_phone' : 'sponsor_phone'} inputMode="tel"/></Field>
-    <button className={button} disabled={state.busy || !selected}><L k="save"/></button>
+    <button className={button} disabled={state.busy || !selected}><L k="save" onDark/></button>
     {state.done && <p role="status">{T.saved[0]} · {state.done}</p>}
     {state.link && <a className="underline" href={state.link}>പേയ്മെന്റ് ലിങ്ക് · Payment link</a>}
     <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
@@ -309,7 +332,7 @@ const TABS = ['collect', 'handover', 'mine', 'sponsorship', 'materials']
 
 export default function CommitteeField() {
   const [session, setSession] = useState(null)
-  const [committees, setCommittees] = useState([])
+  const [committees, setCommittees] = useState(null)
   const [bookUuid, setBookUuid] = useState('')
   const [context, setContext] = useState(null)
   const [tab, setTab] = useState('collect')
@@ -331,27 +354,40 @@ export default function CommitteeField() {
   }, [bookUuid, tab])
   useEffect(() => {
     if (!session?.token) return
+    let active = true
     committeeApi('committees').then(rows => {
+      if (!active) return
       setCommittees(rows)
       const open = rows.flatMap(row => row.books).filter(book => book.status === 'open')
       setBookUuid(current => (current && open.some(book => book.uuid === current)) ? current : (open.length === 1 ? open[0].uuid : ''))
-    }).catch(err => { setError(err.message); if (err.status === 401) setSession(null) })
-  }, [session])
-  const loadContext = useCallback(() => {
-    if (!bookUuid) return
-    committeeApi(`books/${bookUuid}/field`).then(data => setContext({ bookUuid, data })).catch(err => {
+    }).catch(err => {
+      if (!active) return
       setError(err.message)
       if (err.status === 401) setSession(null)
     })
-  }, [bookUuid])
+    return () => { active = false }
+  }, [session])
+  const books = useMemo(() => (committees || []).flatMap(row => row.books.filter(book => book.status === 'open')), [committees])
+  const canLoadBook = Boolean(session?.token && books.some(book => book.uuid === bookUuid))
+  const loadContext = useCallback(() => {
+    if (!canLoadBook) return
+    let active = true
+    committeeApi(`books/${bookUuid}/field`).then(data => {
+      if (active) setContext({ bookUuid, data })
+    }).catch(err => {
+      if (!active) return
+      setError(err.message)
+      if (err.status === 401) setSession(null)
+    })
+    return () => { active = false }
+  }, [bookUuid, canLoadBook])
   useEffect(loadContext, [loadContext])
-  const current = session && context?.bookUuid === bookUuid ? context.data : null
-  const books = useMemo(() => committees.flatMap(row => row.books.filter(book => book.status === 'open')), [committees])
+  const current = canLoadBook && context?.bookUuid === bookUuid ? context.data : null
 
   const logout = async () => {
     try { await committeeApi('auth/logout', { method: 'POST' }) } catch { /* the local session is cleared anyway */ }
     clearCommitteeSession()
-    setSession(null); setContext(null); setBookUuid('')
+    setSession(null); setCommittees(null); setContext(null); setBookUuid('')
   }
 
   return <main className="mx-auto min-h-screen max-w-md bg-stone-50 px-4 pb-16 pt-6" lang="ml">
@@ -367,6 +403,7 @@ export default function CommitteeField() {
         <nav className="mb-5 grid grid-cols-3 gap-2" aria-label="Field forms">
           {TABS.map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)} className={`rounded-xl px-2 py-3 text-sm font-semibold ${tab === name ? 'bg-orange-700 text-white' : 'border border-stone-300 bg-white'}`}>{T[name][0]}</button>)}
         </nav>
+        {tab === 'collect' && current.token_books.length === 0 && <p lang="en" role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">No issued token book is available. Ask the committee admin or treasurer to issue one for numbered field receipts.</p>}
         {tab === 'collect' ? <CollectionForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
         {tab === 'handover' ? <HandoverForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
         {['materials', 'sponsorship'].includes(tab) && <FieldExtra key={`${bookUuid}:${tab}`} mode={tab} context={current} bookUuid={bookUuid}/>}
@@ -376,7 +413,8 @@ export default function CommitteeField() {
           <p className="text-sm text-stone-600">Collected {rupees(current.cash?.collected)} · Remitted {rupees(current.cash?.remitted)} · Awaiting {rupees(current.cash?.awaiting_confirmation)}</p>
           {current.cash?.days_held ? <p className={`text-sm ${current.cash.days_held > 5 ? 'font-semibold text-red-700' : 'text-stone-600'}`}>{current.cash.days_held} days since the oldest unremitted collection</p> : null}
         </section> : null}
-      </> : bookUuid ? <p>Loading…</p> : null}
+      </> : !error && (canLoadBook || committees === null ? <p role="status">Loading…</p>
+        : books.length === 0 ? <p role="status" lang="en">No open event book is available. Ask the committee admin or treasurer to set one up.</p> : null)}
     </>}
   </main>
 }
