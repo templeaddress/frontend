@@ -204,6 +204,11 @@ function CollectionForm({ context, bookUuid, onSaved }) {
     }
   }
   const mode = form.payment_mode
+  const isUpi = mode === 'bank' && form.bank_kind === 'upi'
+  const upiAmount = String(fixedAmount || form.amount).trim()
+  const upiUrl = isUpi && context.direct_upi_id && /^\d{1,12}(?:\.\d{1,2})?$/.test(upiAmount) && Number(upiAmount) > 0
+    ? `upi://pay?${new URLSearchParams({ pa: context.direct_upi_id, pn: context.committee.name_en, am: Number(upiAmount).toFixed(2), cu: 'INR' })}`
+    : ''
   return <form onSubmit={submit} className="space-y-4">
     {context.token_books.length ? <Field k="tokenBook"><select className={input} value={form.token_book_code} onChange={e => set('token_book_code', e.target.value)}>
       <option value="">—</option>{context.token_books.map(row => <option key={row.code} value={row.code}>{row.code} ({row.receipt_from}–{row.receipt_to}){row.next_receipt_no ? '' : ' · full'}</option>)}</select></Field> : null}
@@ -227,7 +232,18 @@ function CollectionForm({ context, bookUuid, onSaved }) {
       <div className="grid grid-cols-3 gap-2">{BANK_KINDS.map(([value, label]) => <label key={value} className={`rounded-xl border p-2 text-center text-sm ${form.bank_kind === value ? 'border-orange-700 bg-orange-50 font-semibold' : 'border-stone-300 bg-white'}`}>
         <input type="radio" className="sr-only" name="bank_kind" value={value} checked={form.bank_kind === value} onChange={() => set('bank_kind', value)}/>{label}</label>)}</div>
       <label className="block"><span className="block text-base font-semibold">റഫറൻസ് നമ്പർ · Reference no.</span><span className="block text-xs text-stone-500">UPI ref / UTR / cheque no.</span>
-        <input className={input} required value={form.reference} onChange={e => set('reference', e.target.value)}/></label>
+        <input className={input} required={!isUpi} value={form.reference} onChange={e => set('reference', e.target.value)}/>
+        {isUpi && <span className="text-xs text-stone-600">UPI transaction number is optional.</span>}
+      </label>
+      {isUpi && context.direct_upi_id && <div className="rounded-xl border border-stone-200 bg-white p-4 text-center">
+        <p className="font-semibold">Scan to pay temple UPI{upiUrl ? ` · ${rupees(upiAmount)}` : ''}</p>
+        <p className="break-all text-sm text-stone-600">{context.committee.name_en} · {context.direct_upi_id}</p>
+        {upiUrl ? <>
+          <div className="my-2 flex justify-center"><QRCodeSVG value={upiUrl} size={180} includeMargin/></div>
+          <a className="text-sm font-semibold text-orange-800 underline" href={upiUrl}>Open UPI app</a>
+        </> : <p className="mt-2 text-sm">Enter the collection amount to show the QR.</p>}
+        <p className="mt-2 text-sm text-stone-600">Confirm the temple received the payment before saving the receipt.</p>
+      </div>}
     </> : null}
     {mode === 'online' ? <p className="text-sm text-stone-600">Save to show a payment QR. The receipt is confirmed automatically when the payment arrives.</p> : null}
     {mode === 'later' ? <p className="text-sm text-stone-600">A proforma invoice with a pay link is sent to the donor.</p> : null}
