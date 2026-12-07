@@ -22,7 +22,7 @@ const T = {
   item: ['പരിപാടി / പരസ്യം', 'Programme or advertisement'],
   share: ['വിഹിതം', 'Share'],
   sponsor: ['സ്പോൺസറുടെ പേര്', 'Sponsor name'],
-  head: ['ഇനം / ദീപം', 'Item / Deepam'],
+  head: ['ഇനം', 'Item'],
   amount: ['തുക', 'Amount'],
   tokenBook: ['ടോക്കൺ ബുക്ക്', 'Token book'],
   receipt: ['രസീത് നമ്പർ', 'Receipt no.'],
@@ -211,9 +211,10 @@ function CollectionForm({ context, bookUuid, onSaved }) {
     : ''
   return <form onSubmit={submit} className="space-y-4">
     {context.token_books.length ? <Field k="tokenBook"><select className={input} value={form.token_book_code} onChange={e => set('token_book_code', e.target.value)}>
-      <option value="">—</option>{context.token_books.map(row => <option key={row.code} value={row.code}>{row.code} ({row.receipt_from}–{row.receipt_to}){row.next_receipt_no ? '' : ' · full'}</option>)}</select></Field> : null}
-    <Field k="receipt"><input className={input} inputMode="numeric" value={form.receipt_no} onChange={e => set('receipt_no', e.target.value)}/>
-      {form.token_book_code && form.receipt_no === suggestedReceipt(context, form.token_book_code) && form.receipt_no ? <span className="text-xs text-stone-600">അടുത്ത രസീത് · Next receipt suggested</span> : null}
+      <option value="" disabled>Select token book</option>{context.token_books.map(row => <option key={row.code} value={row.code}>{row.code} ({row.receipt_from}–{row.receipt_to}){row.next_receipt_no ? '' : ' · full'}</option>)}</select></Field> : null}
+    <Field k="receipt">{context.token_books.length ? <select className={input} value={form.receipt_no} disabled={!form.receipt_no} required onChange={e => set('receipt_no', e.target.value)}>
+      {form.receipt_no ? <option value={form.receipt_no}>{form.receipt_no} · Next receipt</option> : <option value="">No receipt available</option>}
+    </select> : <input className={input} inputMode="numeric" value={form.receipt_no} onChange={e => set('receipt_no', e.target.value)}/>}
     </Field>
     <Field k="head"><select className={input} value={form.head_uuid} onChange={e => set('head_uuid', e.target.value)} required>
       <option value="">—</option>{heads.map(head => <option key={head.uuid} value={head.uuid}>{headLabel(head)}</option>)}</select></Field>
@@ -247,7 +248,7 @@ function CollectionForm({ context, bookUuid, onSaved }) {
     </> : null}
     {mode === 'online' ? <p className="text-sm text-stone-600">Save to show a payment QR. The receipt is confirmed automatically when the payment arrives.</p> : null}
     {mode === 'later' ? <p className="text-sm text-stone-600">A proforma invoice with a pay link is sent to the donor.</p> : null}
-    <button className={button} disabled={state.busy}><L k="save" onDark/></button>
+    <button className={button} disabled={state.busy || (context.token_books.length > 0 && !form.receipt_no)}><L k="save" onDark/></button>
     {state.result ? <ReceiptResult key={state.result.invoice_uuid} result={state.result} bookUuid={bookUuid} onPaid={onSaved}/> : null}
     <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
   </form>

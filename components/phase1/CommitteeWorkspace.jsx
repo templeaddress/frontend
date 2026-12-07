@@ -6,7 +6,7 @@ import { PublicShell } from '@/components/ui'
 import { clientApi } from '@/lib/client-api'
 import { formAttempt } from '@/lib/committee-api'
 import { staffDownload } from './StaffData'
-import { ChevronDown, ExternalLink } from 'lucide-react'
+import { ChevronDown, ExternalLink, Filter } from 'lucide-react'
 
 const roles = ['collector', 'accountant', 'treasurer', 'committee_admin', 'viewer']
 const modes = ['cash', 'upi', 'bank', 'cheque']
@@ -343,7 +343,10 @@ function BookWorkspace({ committee, book, section }) {
   const [filters, setFilters] = useState({})
   const paged = ['Income', 'Invoices', 'Expenses'].includes(section)
   const query = new URLSearchParams(section === 'Income' ? { kind: 'income' } : {})
-  for (const [key, value] of Object.entries(filters)) if (value) query.set(key, value)
+  for (const [key, value] of Object.entries(filters)) {
+    if (Array.isArray(value)) value.forEach(item => query.append(key, item))
+    else if (value) query.set(key, value)
+  }
   const exportQuery = query.toString()
   if (paged) query.set('page', String(page))
   const data = useResource(paged ? `${path}?${query}` : path)
@@ -498,7 +501,9 @@ function BookWorkspace({ committee, book, section }) {
     </div>}
     {paged && <form className="card my-3 grid gap-3 p-4" aria-label={`Filter ${section.toLowerCase()}`} onSubmit={event => {
       event.preventDefault()
-      const values = Object.fromEntries(new FormData(event.currentTarget))
+      const data = new FormData(event.currentTarget)
+      const values = Object.fromEntries(data)
+      if (section === 'Invoices') values.status = data.getAll('status')
       if (values.from && values.to && values.from > values.to) {
         setFilterError('The end date must be on or after the start date.')
         return
@@ -509,6 +514,15 @@ function BookWorkspace({ committee, book, section }) {
     }} onReset={() => { setFilterError(''); setFilters({}); setPage(1) }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">Search<input type="search" name="q" className="input" placeholder={section === 'Income' ? 'Name, receipt, reference or note' : 'Name or record number'}/></label>
+        {section === 'Invoices' && <details className="self-start">
+          <summary className="btn-g inline-flex cursor-pointer items-center gap-2"><Filter size={16} aria-hidden="true"/> Payment status</summary>
+          <fieldset className="mt-2 grid gap-2">
+            <legend className="sr-only">Payment status</legend>
+            {[['paid', 'Completely paid'], ['partially_paid', 'Partially paid'], ['issued', 'Not paid']].map(([value, label]) =>
+              <label key={value} className="flex items-center gap-2 text-sm"><input type="checkbox" name="status" value={value}/>{label}</label>
+            )}
+          </fieldset>
+        </details>}
         {section === 'Income' && <>
           <label className="text-sm">Income category<select className="input" name="head"><option value="">All categories</option>{heads.value?.filter(item => item.kind === 'income').map(item => <option key={item.uuid} value={item.uuid}>{item.name_en}</option>)}</select></label>
           <label className="text-sm">From<input type="date" name="from" className="input"/></label>
