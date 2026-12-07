@@ -512,17 +512,18 @@ function BookWorkspace({ committee, book, section }) {
       setFilters({ ...values, q: values.q.trim() })
       setPage(1)
     }} onReset={() => { setFilterError(''); setFilters({}); setPage(1) }}>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm">Search<input type="search" name="q" className="input" placeholder={section === 'Income' ? 'Name, receipt, reference or note' : 'Name or record number'}/></label>
-        {section === 'Invoices' && <details className="self-start">
-          <summary className="btn-g inline-flex cursor-pointer items-center gap-2"><Filter size={16} aria-hidden="true"/> Payment status</summary>
-          <fieldset className="mt-2 grid gap-2">
+      <div className={section === 'Invoices' ? 'flex flex-wrap items-end gap-3' : 'grid gap-3 sm:grid-cols-2'}>
+        <label className={section === 'Invoices' ? 'min-w-0 flex-1 basis-64 text-sm' : 'text-sm'}>Search<input type="search" name="q" className="input" placeholder={section === 'Income' ? 'Name, receipt, reference or note' : 'Name or record number'}/></label>
+        {section === 'Invoices' && <details className="relative">
+          <summary className="btn-g inline-flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden"><Filter size={16} aria-hidden="true"/> Payment status <ChevronDown size={14} aria-hidden="true"/></summary>
+          <fieldset className="absolute right-0 z-20 mt-2 grid w-52 gap-1 rounded-xl border border-stone-200 bg-white p-2 shadow-lg">
             <legend className="sr-only">Payment status</legend>
             {[['paid', 'Completely paid'], ['partially_paid', 'Partially paid'], ['issued', 'Not paid']].map(([value, label]) =>
-              <label key={value} className="flex items-center gap-2 text-sm"><input type="checkbox" name="status" value={value}/>{label}</label>
+              <label key={value} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm hover:bg-stone-50"><input type="checkbox" name="status" value={value}/>{label}</label>
             )}
           </fieldset>
         </details>}
+        {section === 'Invoices' && <><button className="btn-p">Apply</button><button type="reset" className="btn-g">Clear</button></>}
         {section === 'Income' && <>
           <label className="text-sm">Income category<select className="input" name="head"><option value="">All categories</option>{heads.value?.filter(item => item.kind === 'income').map(item => <option key={item.uuid} value={item.uuid}>{item.name_en}</option>)}</select></label>
           <label className="text-sm">From<input type="date" name="from" className="input"/></label>
@@ -530,13 +531,13 @@ function BookWorkspace({ committee, book, section }) {
         </>}
       </div>
       {filterError && <p role="alert" className="text-sm text-red-800">{filterError}</p>}
-      <div className="flex flex-wrap gap-2">
+      {section !== 'Invoices' && <div className="flex flex-wrap gap-2">
         <button className="btn-p">Apply filters</button><button type="reset" className="btn-g">Clear filters</button>
         {section === 'Income' && <button type="button" className="btn-g" onClick={() => {
           setDownloadError('')
           staffDownload(`${path}?${exportQuery}&export=xlsx`, `${book.code}-income.xlsx`).catch(error => setDownloadError(error.message))
         }}>Download filtered income</button>}
-      </div>
+      </div>}
     </form>}
     {[data.error, heads.error, accounts.error, members.error, pending.error, partyOptions.error, budgetSummary.error, downloadError].filter(Boolean).map((error, i) => <p key={i} role="alert" className="text-red-800">{error}</p>)}
     {data.loading && !data.value ? <p role="status">Loading records…</p> : !data.error && <Register name={section} rows={rows} actions={['Heads', 'Income', 'Collections', 'Members', 'Invoices', 'Expenses', 'Sponsorships', 'Pledges', 'Token books', 'Field sessions'].includes(section) ? editableActions : null}/>}
