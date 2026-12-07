@@ -6,6 +6,7 @@ import { PublicShell } from '@/components/ui'
 import { clientApi } from '@/lib/client-api'
 import { formAttempt } from '@/lib/committee-api'
 import { staffDownload } from './StaffData'
+import { ChevronDown, ExternalLink } from 'lucide-react'
 
 const roles = ['collector', 'accountant', 'treasurer', 'committee_admin', 'viewer']
 const modes = ['cash', 'upi', 'bank', 'cheque']
@@ -133,13 +134,19 @@ function registerValue(register, key, value) {
   return key === 'status' || key === 'role' ? String(value).replaceAll('_', ' ') : String(value)
 }
 
+const actionSummary = 'flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 rounded-md px-2 text-sm font-medium text-orange-800 hover:bg-orange-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-700 [&::-webkit-details-marker]:hidden'
+
+function ActionSummary({ children }) {
+  return <summary className={actionSummary}>{children}<ChevronDown size={16} aria-hidden="true" className="shrink-0 transition-transform group-open:rotate-180"/></summary>
+}
+
 function Register({ name, rows, actions, empty = 'No records yet.' }) {
   const keys = columns[name]
   return rows.length ? <div className="card my-3"><table role="table" aria-label={sectionLabel(name)} className="block w-full text-left text-sm xl:table">
     <thead role="rowgroup" className="sr-only xl:not-sr-only xl:table-header-group"><tr role="row">{keys.map(key => <th key={key} className={`p-3 capitalize ${isMoneyColumn(name, key) ? 'text-right' : ''}`} scope="col">{columnLabel(key)}</th>)}{actions && <th scope="col" className="p-3">Actions</th>}</tr></thead>
     <tbody role="rowgroup" className="block xl:table-row-group">{rows.map(row => <tr role="row" key={row.uuid} className="block border-b p-3 last:border-b-0 xl:table-row xl:p-0">
       {keys.map(key => <td role="cell" key={key} className={`flex justify-between gap-3 break-words py-1 xl:table-cell xl:p-3 ${isMoneyColumn(name, key) ? 'text-right tabular-nums' : ''}`}><span aria-hidden="true" className="shrink-0 font-medium capitalize text-stone-700 xl:hidden">{columnLabel(key)}</span><span className="min-w-0">{registerValue(name, key, row[key])}</span></td>)}
-      {actions && <td role="cell" className="block min-w-0 xl:table-cell xl:p-3">{actions(row)}</td>}
+      {actions && <td role="cell" className="block min-w-0 border-t border-stone-100 pt-2 xl:table-cell xl:w-56 xl:border-0 xl:p-3"><div className="space-y-0.5">{actions(row)}</div></td>}
     </tr>)}</tbody>
   </table></div> : <p className="my-4 text-sm">{empty}</p>
 }
@@ -147,7 +154,7 @@ function Register({ name, rows, actions, empty = 'No records yet.' }) {
 function PaymentHistory({ path, after }) {
   const [open, setOpen] = useState(false)
   const detail = useResource(open ? path : null)
-  return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>Payment history</summary>
+  return <details className="group" onToggle={event => setOpen(event.currentTarget.open)}><ActionSummary>Payment history</ActionSummary>
     {detail.loading && <p role="status">Loading payments…</p>}
     {detail.error && <p role="alert">{detail.error}</p>}
     {detail.value?.payments?.length === 0 && <p>No payments recorded.</p>}
@@ -380,9 +387,9 @@ function BookWorkspace({ committee, book, section }) {
     if (section === 'Invoices' || section === 'Expenses') {
       const due = Number(row.balance ?? row.due)
       return <>
-        {payLink(row) && <Link className="underline" href={payLink(row)}>View pay link or receipts</Link>}
+        {payLink(row) && <Link className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-orange-800 underline underline-offset-2 hover:bg-orange-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-700" href={payLink(row)}>View pay link or receipts <ExternalLink size={14} aria-hidden="true"/></Link>}
         {section === 'Invoices' && write && row.party_phone && ['issued', 'partially_paid', 'paid'].includes(row.status) &&
-          <details><summary>Send to donor</summary>{form(row.status === 'paid' ? 'Queue receipt link' : 'Queue payment link', [], {
+          <details className="group"><ActionSummary>Send to donor</ActionSummary>{form(row.status === 'paid' ? 'Queue receipt link' : 'Queue payment link', [], {
             path: `${path}/${row.uuid}/resend`, confirmation: 'Send this link to the donor using the configured notification channels?',
           })}</details>}
         {configure && row.status !== 'draft' && <PaymentHistory key={`${row.uuid}:${row.paid}`} path={`${path}/${row.uuid}`} after={refresh}/>}
@@ -390,7 +397,7 @@ function BookWorkspace({ committee, book, section }) {
           setDownloadError('')
           staffDownload(`${path}/${row.uuid}?attachment=true`, `${row.number}-bill-photo`).catch(error => setDownloadError(error.message))
         }}>Download bill photo</button>}
-        {write && due > 0 && !['cancelled', 'draft'].includes(row.status) && <details><summary>Record payment</summary>{form('Save payment', [
+        {write && due > 0 && !['cancelled', 'draft'].includes(row.status) && <details className="group"><ActionSummary>Record payment</ActionSummary>{form('Save payment', [
           { ...paymentFields[0], max: due }, ...paymentFields.slice(1),
         ], { path: `${path}/${row.uuid}/payments`, idempotent: true })}</details>}
       </>
