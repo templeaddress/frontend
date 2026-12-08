@@ -54,23 +54,11 @@ export function VendorSpecialPoojas({ listing }) {
   return <section className="mt-10">
     <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">Special poojas</h2><button className="btn-p" onClick={() => setEditing('new')}>Add special pooja</button></div>
     {message ? <p role="status" className="mb-3 rounded-lg bg-amber-50 p-3 text-sm">{message}</p> : null}
-    {editing ? <div className="mb-6 rounded-2xl border border-brown-100 bg-white p-5"><SpecialPoojaForm create={editing === 'new'} allowSchedule value={editing === 'new' ? {} : editing} busy={busy} onCancel={() => setEditing(null)}
-      onSubmit={body => run(() => editing === 'new' ? clientApi(base, { method: 'POST', body }) : clientApi(`${base}/${editing.uuid}`, { method: 'PATCH', body }), editing === 'new' ? 'Sent to TempleAddress for review.' : 'Saved.')}/>
-      {editing !== 'new' && <details className="mt-6 border-t border-brown-100 pt-4">
+    {editing ? <div className="mb-6 rounded-2xl border border-brown-100 bg-white p-5">
+
+      {editing !== 'new' && <details key={editing.uuid} open className="mb-6 border-b border-brown-100 pb-5">
         <summary className="cursor-pointer font-semibold">Daily capacity by date</summary>
         <p className="mt-2 text-sm text-brown-600">Add a session, edit its schedule and capacity, or withdraw it if it has no reservations.</p>
-        <form className="mt-3 grid gap-3 sm:grid-cols-4" onSubmit={event => {
-          event.preventDefault()
-          const body = Object.fromEntries(new FormData(event.currentTarget))
-          if (!body.end_time) delete body.end_time
-          saveSchedule(`${base}/${editing.uuid}/occurrences`, 'POST', body)
-        }}>
-          <Field label="New date"><Input name="date" type="date" required/></Field>
-          <Field label="Start time"><Input name="start_time" type="time" required/></Field>
-          <Field label="End time"><Input name="end_time" type="time"/></Field>
-          <Field label="Capacity"><Input name="capacity" type="number" min="1" defaultValue={editing.default_capacity || 1} required/></Field>
-          <button className="btn-g sm:col-span-4" disabled={busy}>Add occurrence</button>
-        </form>
         {(editing.occurrences || []).filter(row => row.status === 'scheduled').map(row => {
           const path = `${base}/${editing.uuid}/occurrences/${row.uuid}`
           return <form key={row.uuid} className="mt-4 grid gap-3 rounded-xl border border-brown-100 p-3 sm:grid-cols-4" onSubmit={event => {
@@ -91,7 +79,21 @@ export function VendorSpecialPoojas({ listing }) {
           </form>
         })}
         {!editing.occurrences?.some(row => row.status === 'scheduled') && <p className="mt-2 text-sm">No scheduled sessions.</p>}
+        <form className="mt-3 grid gap-3 sm:grid-cols-4" onSubmit={event => {
+          event.preventDefault()
+          const body = Object.fromEntries(new FormData(event.currentTarget))
+          if (!body.end_time) delete body.end_time
+          saveSchedule(`${base}/${editing.uuid}/occurrences`, 'POST', body)
+        }}>
+          <Field label="New date"><Input name="date" type="date" required/></Field>
+          <Field label="Start time"><Input name="start_time" type="time" required/></Field>
+          <Field label="End time"><Input name="end_time" type="time"/></Field>
+          <Field label="Capacity"><Input name="capacity" type="number" min="1" defaultValue={editing.default_capacity || 1} required/></Field>
+          <button className="btn-g sm:col-span-4" disabled={busy}>Add occurrence</button>
+        </form>
       </details>}
+      <SpecialPoojaForm create={editing === 'new'} allowSchedule value={editing === 'new' ? {} : editing} busy={busy} onCancel={() => setEditing(null)}
+      onSubmit={body => run(() => editing === 'new' ? clientApi(base, { method: 'POST', body }) : clientApi(`${base}/${editing.uuid}`, { method: 'PATCH', body }), editing === 'new' ? 'Sent to TempleAddress for review.' : 'Saved.')}/>
     </div> : null}
     <div className="overflow-x-auto rounded-2xl border border-brown-100 bg-white"><table className="w-full text-sm"><thead><tr>{['Special pooja', 'Price', 'Next date', 'Prasadam', 'Status', ''].map(label => <th key={label} className="th">{label}</th>)}</tr></thead><tbody>
       {rows.map(row => <tr key={row.uuid}>
