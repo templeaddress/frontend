@@ -9,7 +9,7 @@ const SOCIAL_ICONS = { facebook: Facebook, instagram: Instagram, youtube: Youtub
 
 const COLUMNS = [
   ['Explore', [['/temples', 'Temples'], ['/special', 'Special poojas & events'], ['/festival', 'Festivals'], ['/services', 'Services'], ['/temples?bookable=true', 'Book a pooja'], ['/#reviews', 'Devotee reviews'], ['https://web.templeaddress.com/', 'Blog']]],
-  ['For temples & partners', [['/submit-temple', 'Submit a temple'], ['/login?next=/account/listings/new&intent=create-profile', 'Create a profile'], ['/vendor', 'Temple login'], ['/sponsor', 'Sponsor a temple'],
+  ['For temples & partners', [['/submit-temple', 'Submit a temple'], ['/login?next=/account/listings/new&intent=create-profile', 'Create a profile'], ['/vendor', 'Temple login'], ['/sponsor', 'TempleAddress Plans & Advertising'],
     ['/partner', 'Become a partner'], ['/dealer', 'Dealer portal'], ['/staff', 'Staff login']]],
   ['Help & company', [['/about', 'About TempleAddress'], ['/help', 'User guide'], ['/support', 'Help & support'], ['/contact', 'Contact us'], ['/whatsapp', 'Book on WhatsApp'], ['/download-app', 'Downloads']]],
   ['Legal', [['/policies/terms', 'Terms of service'], ['/policies/privacy', 'Privacy policy'], ['/policies/data', 'Data policy'], ['/policies/cancellation', 'Cancellation policy'], ['/policies/refund', 'Refund policy'], ['/policies/cookie', 'Cookie policy']]],

@@ -14,11 +14,12 @@ import { PublicShell } from '@/components/ui'
 import PublicText from '@/components/PublicText'
 import { listingPath, openingText } from '@/lib/catalogue'
 import { AppointmentPanel, ClaimPanel, SponsorPanel } from './ListingPhase2'
+import FestivalSponsorship from './FestivalSponsorship'
 
 import { useDemoPortals } from '@/components/DemoPortalGate'
 
-const tabKeys = ['basic', 'details', 'contact', 'donations', 'poojas']
-const tabs = ['Basic Info', 'Details', 'Contact', 'Donations', 'Poojas']
+const tabKeys = ['basic', 'details', 'contact', 'donations', 'poojas', 'programme-sponsorships']
+const tabs = ['Basic Info', 'Details', 'Contact', 'Donations', 'Poojas', 'Programme Sponsorships']
 
 function Fact({ label, value }) {
   return <div><dt className="text-xs font-semibold uppercase tracking-wide text-brown-500"><PublicText>{label}</PublicText></dt><dd className="mt-1 font-semibold text-brown-900">{value || <PublicText>Not published</PublicText>}</dd></div>
@@ -139,20 +140,28 @@ export default function ListingDetailClient({ listing }) {
   const demoPortals = useDemoPortals()
   const showNearby = demoPortals || (listing.listing_type === 'temple' && Boolean(listing.nearby_places?.length))
   const [tab, setTab] = useState(0)
+  const isFestival = listing.listing_type === 'festival'
   useEffect(() => {
     function restoreTab() {
-      const key = new URL(window.location.href).searchParams.get('tab')
-      setTab(Math.max(0, tabKeys.indexOf(key)))
+      const url = new URL(window.location.href)
+      const key = url.searchParams.get('tab') || (url.hash === '#festival-sponsorship' ? 'programme-sponsorships' : '')
+      const index = tabKeys.indexOf(key)
+      setTab(index === 5 && !isFestival ? 0 : Math.max(0, index))
     }
     restoreTab()
     window.addEventListener('popstate', restoreTab)
     return () => window.removeEventListener('popstate', restoreTab)
-  }, [listing.slug])
+  }, [listing.slug, isFestival])
 
   function selectTab(index) {
     const url = new URL(window.location.href)
     if (index) url.searchParams.set('tab', tabKeys[index])
     else url.searchParams.delete('tab')
+    if (index !== 5) {
+      url.searchParams.delete('programme')
+      url.searchParams.delete('share')
+      if (url.hash === '#festival-sponsorship') url.hash = ''
+    }
     window.history.replaceState(null, '', url)
     setTab(index)
   }
@@ -188,7 +197,7 @@ export default function ListingDetailClient({ listing }) {
       </div>
     </section>
 
-    <nav className="sticky top-16 z-20 -mx-4 mt-4 overflow-x-auto bg-brown-50/95 px-4 py-3 backdrop-blur" aria-label="Listing sections"><div className="flex min-w-max gap-2">{tabs.map((name, index) => <button type="button" key={name} onClick={() => selectTab(index)} aria-pressed={tab === index} className={`btn !rounded-full !py-2 ${tab === index ? 'bg-brown-900 text-white' : 'border border-brown-200 bg-white text-brown-800'}`}><PublicText>{name}</PublicText></button>)}</div></nav>
+    <nav className="sticky top-16 z-20 -mx-4 mt-4 overflow-x-auto bg-brown-50/95 px-4 py-3 backdrop-blur" aria-label="Listing sections"><div className="flex min-w-max gap-2">{tabs.slice(0, isFestival ? tabs.length : -1).map((name, index) => <button type="button" key={name} onClick={() => selectTab(index)} aria-pressed={tab === index} className={`btn !rounded-full !py-2 ${tab === index ? 'bg-brown-900 text-white' : 'border border-brown-200 bg-white text-brown-800'}`}><PublicText>{name}</PublicText></button>)}</div></nav>
 
     <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="space-y-6">
@@ -209,9 +218,11 @@ export default function ListingDetailClient({ listing }) {
         {tab === 3 && <section className="card p-5"><div className="flex items-center gap-2"><Gift size={19} className="text-saffron-600"/><h2 className="text-xl font-semibold"><PublicText>Donation purposes</PublicText></h2></div>{listing.donation_purposes?.length ? <div className="mt-4 space-y-3">{listing.donation_purposes.map(purpose => <div key={purpose.uuid} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brown-100 p-4"><div><b>{purpose.name_en}</b><p className="text-sm text-brown-500">{purpose.description_en || <PublicText>Official payment receipt.</PublicText>}</p></div>{canDonate ? <Link className="btn-p" href={`/donate/${listing.slug}?purpose=${purpose.uuid}`}><PublicText>Donate</PublicText></Link> : <span className="pill bg-brown-100 text-brown-600"><PublicText>Currently unavailable</PublicText></span>}</div>)}</div> : <p className="mt-3 text-brown-500"><PublicText>Donation details are currently unavailable for this listing.</PublicText></p>}</section>}
 
         {tab === 4 && <><section className="card p-5"><h2 className="text-xl font-semibold"><PublicText>Poojas</PublicText></h2>{listing.poojas?.length ? <div className="mt-4 space-y-3">{listing.poojas.map(pooja => <div key={pooja.uuid} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-brown-100 p-4"><div><div className="flex flex-wrap items-center gap-2"><b>{pooja.name_en}</b>{pooja.is_live && <span className="pill bg-red-50 text-red-700"><PublicText>Live today</PublicText></span>}</div>{pooja.name_ml && (!pooja.original_name_en || pooja.name_ml !== pooja.name_en) && <p className="ml text-sm text-brown-500">{pooja.name_ml}</p>}<p className="mt-1 text-sm text-brown-500">{pooja.start_time ? <PublicText values={{ time: pooja.start_time }}>{'Starts {time}'}</PublicText> : <PublicText>Time published during booking</PublicText>} · <PublicText values={{ hours: pooja.lead_time_hours }}>{'Book {hours} hours ahead'}</PublicText></p></div><div className="text-right"><b className="text-lg">₹{pooja.price}</b>{pooja.booking_mode === 'online' && listing.booking_enabled ? <Link className="btn-p ml-3" href={`/book/${listing.slug}?pooja=${pooja.uuid}`}><PublicText>Book</PublicText></Link> : <p className="text-xs text-brown-500"><PublicText>Display only</PublicText></p>}</div></div>)}</div> : <p className="mt-3 text-brown-500"><PublicText>Online poojas are not currently published for this listing.</PublicText></p>}</section>{listing.events?.length > 0 && <section className="card p-5"><h2 className="text-xl font-semibold"><PublicText>Events and special poojas</PublicText></h2><div className="mt-4 space-y-3">{listing.events.map(event => <div key={event.uuid} className="rounded-xl border border-brown-100 p-4"><b>{event.name_en}</b><p className="text-sm text-brown-500">{event.registration_mode === 'paid_booking' ? <PublicText values={{ price: event.price }}>{'Priced special pooja · ₹{price}'}</PublicText> : <PublicText>Free registration</PublicText>}</p>{event.occurrences?.map(occurrence => <p key={occurrence.uuid} className="mt-2 flex items-center gap-2 text-sm"><CalendarDays size={15}/>{occurrence.date} · {occurrence.start_time}</p>)}</div>)}</div></section>}</>}
+        {isFestival && tab === 5 && <FestivalSponsorship key={listing.uuid} listing={listing}/>}
       </div>
 
       <aside className="space-y-4 lg:sticky lg:top-36 lg:self-start">
+        {isFestival && tab !== 5 && <button type="button" className="btn-g w-full" onClick={() => selectTab(5)}><PublicText>Sponsor a Festival Programme</PublicText></button>}
         <div className="card space-y-2 p-5">{canBook ? <Link className="btn-p w-full" href={`/book/${listing.slug}`}><PublicText>Book pooja</PublicText></Link> : <span className="btn-s w-full cursor-not-allowed"><PublicText>Booking currently unavailable</PublicText></span>}{canDonate ? <Link className="btn-g w-full" href={`/donate/${listing.slug}`}><PublicText>Donate</PublicText></Link> : <span className="btn-g w-full cursor-not-allowed opacity-60"><PublicText>Donations unavailable</PublicText></span>}<Link className="btn-wa w-full" href="/whatsapp"><MessageCircle size={16}/><PublicText>Ask on WhatsApp</PublicText></Link><p className="pt-2 text-xs text-brown-500"><PublicText>TempleAddress convenience fee is ₹0. Razorpay may show its processing charge inside checkout.</PublicText></p></div>
         {listing.listing_type === 'service' && <AppointmentPanel listing={listing}/>}
         <ContactPanel listing={listing}/>

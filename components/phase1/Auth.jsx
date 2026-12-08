@@ -23,7 +23,7 @@ function mobileIdentifier(countryCode, value) {
 
 // The original Login/Register panel uses the current verified-login API for account creation.
 // Staff password challenges and CAPTCHA requirements are always decided by the server.
-export default function Phase1Login({ initialMode = 'login' }) {
+export default function Phase1Login({ initialMode = 'login', onSignedIn, initialPhone = '' }) {
   const router = useRouter()
   const params = useSearchParams()
   const googleButton = useRef(null)
@@ -32,8 +32,8 @@ export default function Phase1Login({ initialMode = 'login' }) {
   const recaptchaPolicy = useRef(null)
   const [mode, setMode] = useState(initialMode)
   const [step, setStep] = useState('identify')
-  const [countryCode, setCountryCode] = useState('+91')
-  const [identifier, setIdentifier] = useState('')
+  const [countryCode, setCountryCode] = useState(() => countryOptions.find(code => initialPhone.startsWith(code)) || '+91')
+  const [identifier, setIdentifier] = useState(() => cleanMobile(initialPhone, countryCode))
   const [activeIdentifier, setActiveIdentifier] = useState('')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -71,9 +71,10 @@ export default function Phase1Login({ initialMode = 'login' }) {
       return
     }
     if (!result.user?.name && !rolesFor(result.user).length && !result.user?.is_staff) { setPendingSession(result); setEmail(result.user?.email || ''); setStep('profile'); return }
+    if (onSignedIn) { onSignedIn(result); return }
     router.replace(rolesFor(result.user).length ? staffNext(result.user, destination) : destination)
     router.refresh()
-  }, [destination, router])
+  }, [destination, onSignedIn, router])
 
   function reset() {
     setStep('identify'); setError(''); setNotice(''); setPassword('')
@@ -230,7 +231,7 @@ export default function Phase1Login({ initialMode = 'login' }) {
   function updateMobile(value) { setIdentifier(cleanMobile(value, countryCode)); setActiveIdentifier('') }
   const mobileField = <div className="flex items-start gap-2"><Field label="Country code" className="w-24 shrink-0"><select aria-label="Country code" className="input" value={countryCode} onChange={event => { setCountryCode(event.target.value); setIdentifier(cleanMobile(identifier, event.target.value)); setActiveIdentifier('') }} disabled={verifyingOtp || busy}>{countryOptions.map(value => <option key={value}>{value}</option>)}</select></Field><Field label="Mobile number" className="min-w-0 flex-1" hint={identifier && !phoneValid && !verifyingOtp ? mobileError(countryCode) : undefined}><Input type="tel" value={verifyingOtp ? identifier || activeIdentifier : identifier} onChange={event => updateMobile(event.target.value)} onPaste={event => { event.preventDefault(); updateMobile(event.clipboardData.getData('text')) }} inputMode="numeric" autoComplete="tel-national" minLength={phoneLimits.min} maxLength={phoneLimits.max} pattern={`[0-9]{${phoneLimits.min},${phoneLimits.max}}`} placeholder="Mobile number" required disabled={verifyingOtp || busy}/></Field></div>
 
-  return <PublicShell><main className={styles.authPage}>
+  const panel = <>
     <div className={styles.authPanel}>
     <header className={styles.authHeader}><h1>{step === 'profile' ? 'Welcome to TempleAddress' : linkingMobile ? 'Add your mobile' : step === 'google_profile' ? 'Complete Google sign-in' : 'Please login to continue'}</h1><TempleMark size={32}/></header>
     <div className={styles.authBody}>
@@ -257,6 +258,10 @@ export default function Phase1Login({ initialMode = 'login' }) {
     </form>
     {step === 'identify' && <div className="mt-5 space-y-3 text-center text-sm"><Link href="/staff/login" className="block text-saffron-700 underline">Staff sign in</Link><p className={styles.hint}><PublicText>Submitting a temple&apos;s basic details?</PublicText> <Link href="/submit-temple" className="text-saffron-700 underline"><PublicText>Use the public form</PublicText></Link>.</p></div>}
     </div></div>
+  </>
+  if (onSignedIn) return panel
+  return <PublicShell><main className={styles.authPage}>
+    {panel}
     <p className="mt-5 text-center text-sm"><Link href="/temples" className="text-saffron-700"><PublicText>Continue browsing without login</PublicText></Link></p>
   </main></PublicShell>
 }

@@ -26,6 +26,7 @@ export default defineConfig([
   },
   globalIgnores([
     '.next/**',
+    '.next-qa/**',
     'dist/**',
     'node_modules/**',
     'src/**',
