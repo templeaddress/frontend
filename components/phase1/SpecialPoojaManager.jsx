@@ -16,7 +16,7 @@ export function SpecialPoojaForm({ value = {}, create = false, allowSchedule = f
     <Field label="Description" className="sm:col-span-2"><textarea name="description_en" className="input" rows={2} defaultValue={value.description_en || ''}/></Field>
     <Field label="Price (₹)"><Input name="price" type="number" min="0.01" step="0.01" required defaultValue={value.price || ''}/></Field>
     <Field label="Book at least (hours ahead)"><Input name="lead_time_hours" type="number" min="0" defaultValue={value.lead_time_hours ?? 8}/></Field>
-    <Field label="Booking slots per day"><Input name="default_capacity" type="number" min="1" max="100000" required defaultValue={value.default_capacity || 10}/></Field>
+    <Field label="Default booking slots per day"><Input name="default_capacity" type="number" min="1" max="100000" required defaultValue={value.default_capacity || 10}/></Field>
     {(create || allowSchedule) && <>
       {!create && <p className="text-sm text-brown-600 sm:col-span-2">Enter a date range and time to add daily sessions or update slots for sessions at that time. Leave the schedule blank to edit details only.</p>}
       <Field label="First performance date"><Input name="date" type="date" required={create}/></Field>
@@ -45,7 +45,21 @@ export function VendorSpecialPoojas({ listing }) {
     <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">Special poojas</h2><button className="btn-p" onClick={() => setEditing('new')}>Add special pooja</button></div>
     {message ? <p role="status" className="mb-3 rounded-lg bg-amber-50 p-3 text-sm">{message}</p> : null}
     {editing ? <div className="mb-6 rounded-2xl border border-brown-100 bg-white p-5"><SpecialPoojaForm create={editing === 'new'} allowSchedule value={editing === 'new' ? {} : editing} busy={busy} onCancel={() => setEditing(null)}
-      onSubmit={body => run(() => editing === 'new' ? clientApi(base, { method: 'POST', body }) : clientApi(`${base}/${editing.uuid}`, { method: 'PATCH', body }), editing === 'new' ? 'Sent to TempleAddress for review.' : 'Saved.')}/></div> : null}
+      onSubmit={body => run(() => editing === 'new' ? clientApi(base, { method: 'POST', body }) : clientApi(`${base}/${editing.uuid}`, { method: 'PATCH', body }), editing === 'new' ? 'Sent to TempleAddress for review.' : 'Saved.')}/>
+      {editing !== 'new' && <details className="mt-6 border-t border-brown-100 pt-4">
+        <summary className="cursor-pointer font-semibold">Daily capacity by date</summary>
+        <p className="mt-2 text-sm text-brown-600">Update the booking limit for an existing session.</p>
+        {(editing.occurrences || []).filter(row => row.status === 'scheduled').map(row => <form key={row.uuid} className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => {
+          event.preventDefault()
+          const capacity = Number(new FormData(event.currentTarget).get('capacity'))
+          run(() => clientApi(`${base}/${editing.uuid}`, { method: 'PATCH', body: { occurrence_capacity: { occurrence_uuid: row.uuid, capacity } } }), 'Daily capacity updated.')
+        }}>
+          <Field label={`${row.date} · ${row.start_time.slice(0, 5)}`}><Input name="capacity" type="number" min="1" max="100000" required defaultValue={row.capacity}/></Field>
+          <button className="btn-g" disabled={busy}>Save capacity</button>
+        </form>)}
+        {!editing.occurrences?.some(row => row.status === 'scheduled') && <p className="mt-2 text-sm">No scheduled sessions.</p>}
+      </details>}
+    </div> : null}
     <div className="overflow-x-auto rounded-2xl border border-brown-100 bg-white"><table className="w-full text-sm"><thead><tr>{['Special pooja', 'Price', 'Next date', 'Prasadam', 'Status', ''].map(label => <th key={label} className="th">{label}</th>)}</tr></thead><tbody>
       {rows.map(row => <tr key={row.uuid}>
         <td className="td font-semibold">{row.name_en}<div className="text-xs text-brown-500">{row.code}</div></td>
