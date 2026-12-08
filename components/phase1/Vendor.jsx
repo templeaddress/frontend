@@ -1,4 +1,6 @@
 'use client'
+import { VendorSpecialPoojas } from './SpecialPoojaManager'
+import CommitteeWorkspace from './CommitteeWorkspace'
 
 // Vendor portal (BRD 2.9-2.12): one shell for temple committees (/vendor), festival committees (/festival-admin) and
 // service providers (/service-admin). Access follows the signed-in user's active listing memberships; every API
@@ -16,13 +18,14 @@ import { useVendorQuery, VendorManageOnly } from './VendorUI'
 import { VendorBookingReport, VendorChartReport, VendorPayoutReport, VendorDeliveryReport, VendorExportReport } from './VendorReports'
 import VendorCatalogue from './VendorCatalogue'
 import { VendorContentEditor, VendorFinancialProfile, VendorAppointments, VendorAvailability, VendorEnquiryReport, VendorReviewReport } from './VendorWorkspace'
+import ReceiptBrandingSettings from './ReceiptBrandingSettings'
 import { staffDownload } from './StaffData'
 import { StaffDetails, StaffEmpty, StaffNotice, StaffStatus, money, staffDate, titleCase } from './StaffUI'
 
 const STORE = 'ta-vendor-listing'
 const NAV = {
   temple: [['', 'Dashboard', CalendarCheck], ['/bookings', 'Bookings', ListOrdered], ['/charts', 'Daily charts', ClipboardList], ['/poojas', 'Pooja management', Sparkles], ['/donations', 'Donations', Gift], ['/deliveries', 'Prasadam delivery', Truck], ['/payouts', 'Payouts', Landmark], ['/editor', 'Listing management', PenLine], ['/data', 'Reports & exports', Database], ['/settings', 'Settings', Settings]],
-  festival: [['', 'Dashboard', CalendarCheck], ['/programme', 'Booking capacity', CalendarClock], ['/offerings', 'Offerings', Sparkles], ['/bookings', 'Day sheets', ClipboardList], ['/sponsors', 'Sponsors', Users], ['/charts', 'Daily charts', ClipboardList], ['/donations', 'Donations', Gift], ['/deliveries', 'Prasadam delivery', Truck], ['/payouts', 'Payouts', Landmark], ['/data', 'Reports & exports', Database], ['/profile', 'Festival page editor', PenLine], ['/settings', 'Settings', Settings]],
+  festival: [['', 'Dashboard', CalendarCheck], ['/committee', 'Committee workspace', Database], ['/programme', 'Booking capacity', CalendarClock], ['/offerings', 'Offerings', Sparkles], ['/bookings', 'Day sheets', ClipboardList], ['/charts', 'Daily charts', ClipboardList], ['/donations', 'Donations', Gift], ['/deliveries', 'Prasadam delivery', Truck], ['/payouts', 'Payouts', Landmark], ['/data', 'Reports & exports', Database], ['/profile', 'Festival page editor', PenLine], ['/settings', 'Settings', Settings]],
   service: [['', 'Dashboard', CalendarCheck], ['/appointments', 'Appointments', CalendarClock], ['/services', 'Services', Sparkles], ['/enquiries', 'Enquiries', MessageSquare], ['/reviews', 'Reviews', Star], ['/profile', 'Provider profile', UserCog]],
 }
 const VendorContext = createContext(null)
@@ -33,22 +36,28 @@ const Table = ({ head, children }) => <div className="overflow-x-auto rounded-2x
 
 export function VendorArea({ children }) {
   const router = useRouter(), pathname = usePathname()
+  const committeeRoute = pathname === '/festival-admin/committee'
   const [listings, setListings] = useState(null), [selected, setSelected] = useState(null), [error, setError] = useState('')
   useEffect(() => {
     if (!requireAuth(router, pathname)) return
     let active = true
-    clientApi('me/managed-listings').then(rows => {
+    clientApi('me/managed-listings').then(async rows => {
       if (!active) return
-      setListings(rows)
       const kind = Object.entries(BASES).find(([, base]) => pathname === base || pathname.startsWith(`${base}/`))?.[0] || 'temple'
       let saved = null
       try { saved = window.localStorage.getItem(STORE) } catch {}
       const selected = selectVendorListing(rows, kind, saved)
-      if (!selected && rows.length) { router.replace(BASES[kindOf(rows[0])]); return }
+      if (!selected && pathname === '/festival-admin') {
+        const committees = await clientApi('committee/committees')
+        if (!active) return
+        if (committees.length) { router.replace('/festival-admin/committee'); return }
+      }
+      if (!selected && rows.length && !committeeRoute) { router.replace(BASES[kindOf(rows[0])]); return }
       setSelected(selected)
+      setListings(rows)
     }).catch(err => { if (active) setError(err.message) })
     return () => { active = false }
-  }, [router, pathname])
+  }, [router, pathname, committeeRoute])
   const choose = useCallback(uuid => {
     const listing = listings.find(row => row.uuid === uuid)
     if (!listing) return
@@ -57,6 +66,8 @@ export function VendorArea({ children }) {
     router.push(BASES[kindOf(listing)])
   }, [listings, router])
   if (error) return <PublicShell><main className="mx-auto max-w-xl p-10"><p role="alert" className="text-red-700">{error}</p></main></PublicShell>
+  if (committeeRoute && !listings) return null
+  if (committeeRoute && !selected) return children
   if (!listings) return <PublicShell><p role="status" className="p-10">Loading your listings…</p></PublicShell>
   if (!selected) return <PublicShell><main className="mx-auto max-w-xl space-y-4 p-10"><h1 className="text-2xl font-semibold">No managed listings yet</h1><p className="text-brown-500">The vendor dashboard opens once TempleAddress staff approve you as the owner or administrator of a published temple, festival or service listing. You can claim an existing temple from its public page.</p><Link className="btn-p" href="/temples">Find your temple</Link><Link className="btn-g" href="/account/listings">My submitted listings</Link></main></PublicShell>
   const routeKind = Object.entries(BASES).find(([, base]) => pathname === base || pathname.startsWith(`${base}/`))?.[0]
@@ -67,13 +78,20 @@ export function VendorArea({ children }) {
 export function VendorShell({ children }) {
   const { listing, listings, choose, base, kind, manage } = useVendor(), pathname = usePathname(), router = useRouter()
   const [open, setOpen] = useState(false)
-  const links = NAV[kind].filter(([path]) => manage || !['/poojas', '/offerings', '/services', '/payouts', '/deliveries', '/editor', '/programme', '/profile'].includes(path)).map(([path, label, Icon]) => [`${base}${path}`, label, Icon])
+  const links = NAV[kind].filter(([path]) => manage || !['/committee', '/poojas', '/offerings', '/services', '/payouts', '/deliveries', '/editor', '/programme', '/profile'].includes(path)).map(([path, label, Icon]) => [`${base}${path}`, label, Icon])
   async function signOut() { try { await logout() } finally { router.replace('/login') } }
   return <div className="min-h-screen bg-brown-50"><header className="sticky top-0 z-40 border-b border-saffron-500/60 bg-brown-900 text-white"><div className="mx-auto flex min-h-16 max-w-[1500px] flex-wrap items-center gap-3 px-4 py-3"><button className="rounded-lg p-2 hover:bg-white/10 md:hidden" aria-expanded={open} aria-label="Toggle vendor navigation" onClick={() => setOpen(v => !v)}>{open ? <X size={20}/> : <Menu size={20}/>}</button><Logo light markSize={30}/><span className="hidden rounded-full bg-gold-300/15 px-3 py-1 text-xs font-semibold text-gold-300 sm:inline-flex">Vendor · {titleCase(kind === 'service' ? 'Service provider' : kind)}</span><div className="flex-1"/>
     {listings.length > 1 ? <select aria-label="Choose listing" className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:max-w-[260px] rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-sm text-white" value={listing.uuid} onChange={e => choose(e.target.value)}>{listings.map(row => <option className="text-brown-900" key={row.uuid} value={row.uuid}>{row.code} · {row.name_en}</option>)}</select> : <span className="hidden text-sm md:block">{listing.code} · {listing.name_en}</span>}
     <Link href="/account" className="hidden text-xs text-brown-100 hover:text-white md:block">My account</Link><button className="inline-flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-xs font-semibold hover:bg-white/20" onClick={signOut}><LogOut size={15}/><span className="hidden sm:inline">Logout</span></button></div></header>
     <div className="mx-auto grid grid-cols-1 max-w-[1500px] md:grid-cols-[240px_minmax(0,1fr)]"><aside className={`${open ? 'block' : 'hidden'} border-r border-brown-100 bg-white p-3 md:sticky md:top-16 md:block md:h-[calc(100vh-64px)] md:w-auto md:shadow-none`}><p className="px-3 pb-2 pt-3 text-[11px] font-bold uppercase tracking-wider text-brown-500">{listing.code}</p><nav aria-label="Vendor navigation" className="space-y-1">{links.map(([href, label, Icon]) => { const active = pathname === href || (href !== base && pathname.startsWith(`${href}/`)); return <Link key={href} href={href} onClick={() => setOpen(false)} aria-current={active ? 'page' : undefined} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${active ? 'bg-saffron-50 text-saffron-700' : 'text-brown-700 hover:bg-brown-50'}`}><Icon size={17}/>{label}</Link> })}</nav><Link href={listingPath(listing)} className="mt-4 flex items-center gap-2 px-3 text-xs text-brown-500 hover:text-saffron-700"><ExternalLink size={13}/>View public page</Link></aside>
       <main className="min-w-0 p-4 sm:p-6 xl:p-8">{children}</main></div></div>
+}
+
+export function FestivalCommitteeWorkspace() {
+  const vendor = useVendor()
+  return vendor?.manage
+    ? <VendorShell><CommitteeWorkspace embedded listingUuid={vendor.listing.uuid}/></VendorShell>
+    : <CommitteeWorkspace/>
 }
 
 const Page = ({ children }) => <VendorShell>{children}</VendorShell>
@@ -136,12 +154,12 @@ export function VendorSettings() {
   return <Page><Heading title="Settings" text="Payment setup, team and subscription."/><StaffNotice error={error}/>{loading && <p role="status">Loading…</p>}
     {data && <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-2xl border border-brown-100 bg-white p-5"><h2 className="mb-3 text-lg font-semibold">Payment collection</h2><StaffDetails values={[['Collection', data.payment.collection === 'temple_gateway' ? 'Your own gateway (direct settlement)' : 'TempleAddress Razorpay · daily NEFT payout'], ['Provider', titleCase(data.payment.provider)], ['Merchant key', data.payment.merchant_key_id || '—']]}/><p className="mt-3 text-xs text-brown-500">{data.payment.note} Contact support to switch to your own Razorpay account.</p></section>
       <section className="rounded-2xl border border-brown-100 bg-white p-5"><h2 className="mb-3 text-lg font-semibold">Team</h2><ul className="space-y-2 text-sm">{data.team.map((row, index) => <li key={index} className="flex justify-between rounded-xl bg-brown-50 px-3 py-2"><span>{row.name}</span><StaffStatus value={row.role}/></li>)}</ul></section>
-      <section className="rounded-2xl border border-brown-100 bg-white p-5 lg:col-span-2"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Subscription</h2><Link className="btn-p !py-2" href={`/sponsor?listing=${listing.uuid}`}>Plans & sponsorship</Link></div>{data.subscriptions.length ? <Table head={['Plan', 'From', 'Until', 'Status']}>{data.subscriptions.map((row, index) => <tr key={index}><td className="td">{row.plan}</td><td className="td">{staffDate(row.starts_at, false)}</td><td className="td">{staffDate(row.ends_at, false)}</td><td className="td"><StaffStatus value={row.status}/></td></tr>)}</Table> : <p className="text-sm text-brown-500">No active plan. The free listing stays live; a plan adds the temple website, WhatsApp bookings and paperless receipts.</p>}</section></div>}<VendorFinancialProfile listing={listing} manage={manage}/></Page>
+      <section className="rounded-2xl border border-brown-100 bg-white p-5 lg:col-span-2"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Subscription</h2><Link className="btn-p !py-2" href={`/sponsor?listing=${listing.uuid}`}>Buy / Renew TempleAddress Plan</Link></div>{data.subscriptions.length ? <Table head={['Plan', 'From', 'Until', 'Status']}>{data.subscriptions.map((row, index) => <tr key={index}><td className="td">{row.plan}</td><td className="td">{staffDate(row.starts_at, false)}</td><td className="td">{staffDate(row.ends_at, false)}</td><td className="td"><StaffStatus value={row.status}/></td></tr>)}</Table> : <p className="text-sm text-brown-500">No active plan. The free listing stays live; a plan adds the temple website, WhatsApp bookings and paperless receipts.</p>}</section></div>}{manage && <ReceiptBrandingSettings key={listing.uuid} listing={listing}/>}<VendorFinancialProfile listing={listing} manage={manage}/></Page>
 }
 
 export function VendorPoojas() {
   const { listing, manage } = useVendor()
-  return <Page><VendorManageOnly manage={manage}><VendorCatalogue listing={listing} kind={listing.listing_type === 'service' ? 'service-offerings' : 'poojas'}/></VendorManageOnly></Page>
+  return <Page><VendorManageOnly manage={manage}><VendorCatalogue listing={listing} kind={listing.listing_type === 'service' ? 'service-offerings' : 'poojas'}/><VendorSpecialPoojas listing={listing}/></VendorManageOnly></Page>
 }
 export function VendorEditor() {
   const { listing, manage } = useVendor()
@@ -150,8 +168,8 @@ export function VendorEditor() {
 
 export function VendorSponsors() {
   const { listing } = useVendor(), { data, loading, error } = useVendorQuery(`listings/${listing.slug}/sponsors`)
-  return <Page><Heading title="Sponsors" text="Approved sponsor branding shown on your public page." action={<Link className="btn-p" href={`/sponsor?listing=${listing.uuid}`}>Invite a sponsor</Link>}/><StaffNotice error={error}/>
-    <Table head={['Sponsor', 'Package', 'From', 'Until']}>{!loading && data?.sponsors.map(row => <tr key={row.uuid}><td className="td font-semibold">{row.title}</td><td className="td">{row.package_name}</td><td className="td">{staffDate(row.starts_at, false)}</td><td className="td">{staffDate(row.ends_at, false)}</td></tr>)}{(loading || !data?.sponsors.length) && <StaffEmpty columns={4} loading={loading} text="No active sponsors."/>}</Table></Page>
+  return <Page><Heading title="Listing Advertisements" text="Approved ads shown on your public listing." action={<Link className="btn-p" href={`/sponsor?slug=${listing.slug}&kind=third_party`}>Fund a Plan with Advertising</Link>}/><StaffNotice error={error}/>
+    <Table head={['Sponsor', 'Package', 'From', 'Until']}>{!loading && data?.sponsors.map(row => <tr key={row.uuid}><td className="td font-semibold">{row.title}</td><td className="td">{row.package_name}</td><td className="td">{staffDate(row.starts_at, false)}</td><td className="td">{staffDate(row.ends_at, false)}</td></tr>)}{(loading || !data?.sponsors.length) && <StaffEmpty columns={4} loading={loading} text="No active listing advertisements."/>}</Table></Page>
 }
 
 export function VendorProgramme() {

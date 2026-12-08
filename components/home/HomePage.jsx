@@ -109,7 +109,7 @@ const ACTIONS = [
   [Sparkles, 'Special poojas', 'Seasonal and festival offerings', '/special', 'from-gold-500 to-saffron-600'],
   [CalendarDays, 'Festivals', 'Programmes, dates and offerings', '/festival', 'from-brown-500 to-brown-800'],
   [Users, 'Services', 'Priests, astrologers and artists', '/services', 'from-emerald-600 to-emerald-800'],
-  [HandHeart, 'Sponsor a temple', 'Support a temple transparently', '/sponsor', 'from-rose-600 to-rose-800'],
+  [HandHeart, 'TempleAddress Plans & Advertising', 'Buy a plan or fund a listing with advertising', '/sponsor', 'from-rose-600 to-rose-800'],
   [MessageCircle, 'Book on WhatsApp', 'Same poojas, same receipt', whatsappLink('Hi, I would like to book a pooja.'), 'from-[#1fa855] to-[#128c4a]'],
 ]
 
