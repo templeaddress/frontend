@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import PublicText, { useContentLanguage } from '@/components/PublicText'
-import { clientApi, hasAuthSession } from '@/lib/client-api'
-import { newKey, rupees, sponsorshipAmount } from '@/lib/committee-api'
+import { clientApi, readAuth, saveAuth } from '@/lib/client-api'
+import { newKey, normalizeCommitteePhone, rupees, sponsorshipAmount } from '@/lib/committee-api'
 import Phase1Login from './Auth'
 
 function programmeDate(value, locale) {
@@ -39,12 +39,6 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
   async function reserve(event) {
     event.preventDefault()
     if (working.current) return
-    if (!hasAuthSession()) {
-      setPhoneCheck(null)
-      setSigningIn(true)
-      return
-    }
-
     const fields = new FormData(event.currentTarget)
     const body = {
       item_uuid: item.uuid, share_percent: share, sponsor_name: fields.get('sponsor_name').trim(),
@@ -55,13 +49,40 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
     working.current = true
     setState({ busy: true, error: '', reservation: null })
     try {
+      if (body.sponsor_phone) body.sponsor_phone = normalizeCommitteePhone(body.sponsor_phone)
+      const auth = readAuth()
+      if (!auth?.access) {
+        if (!body.sponsor_phone) throw new Error('Enter your mobile number to receive a verification code.')
+        if (phoneCheck?.guest && phoneCheck.challenge) {
+          const session = await clientApi('auth/otp/verify', { method: 'POST', auth: false, body: {
+            identifier: body.sponsor_phone, challenge_uuid: phoneCheck.challenge, otp: fields.get('otp'),
+            profile: { name: body.sponsor_name },
+          } })
+          saveAuth(session)
+          setPhoneCheck(null)
+        } else {
+          const challenge = await clientApi('auth/otp/request', { method: 'POST', auth: false, body: {
+            identifier: body.sponsor_phone, context: 'programme_sponsorship',
+          } })
+          if (challenge.recaptcha_required || challenge.staff_login_required || challenge.password_required) {
+            setSigningIn(body.sponsor_phone)
+          } else if (challenge.otp_sent && challenge.challenge_uuid) {
+            setPhoneCheck({ guest: true, challenge: challenge.challenge_uuid, destination: challenge.destination })
+          } else {
+            throw new Error('Could not send a verification code. Try again.')
+          }
+          setState({ busy: false, error: '', reservation: null })
+          return
+        }
+      }
       let proof = phoneCheck?.proof
-      if (phoneCheck && !proof) {
+      const needsSponsorOtp = auth?.access && body.sponsor_phone && body.sponsor_phone !== auth.user?.mobile_e164
+      if (!phoneCheck?.guest && !proof && (phoneCheck || needsSponsorOtp)) {
         const verification = await clientApi(`${base}/sponsor-phone-otp`, {
           method: 'POST',
           body: {
             sponsor_phone: body.sponsor_phone,
-            ...(phoneCheck.challenge ? { challenge_uuid: phoneCheck.challenge, otp: fields.get('otp') } : {}),
+            ...(phoneCheck?.challenge ? { challenge_uuid: phoneCheck.challenge, otp: fields.get('otp') } : {}),
           },
         })
         if (!verification.phone_proof) {
@@ -78,6 +99,7 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
       })
       setState({ busy: false, error: '', reservation: result })
       onAvailabilityChanged()
+      window.location.assign(`/pay/${encodeURIComponent(result.pay_token)}`)
     } catch (error) {
       if (error.fields?.sponsor_phone) setPhoneCheck({})
       const detail = Object.values(error.fields || {}).flat().find(value => typeof value === 'string')
@@ -102,7 +124,7 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
         dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
       }).format(new Date(state.reservation.hold_expires_at))} IST.</p>
       <a className="btn-p" href={`/pay/${encodeURIComponent(state.reservation.pay_token)}`}><PublicText>Continue to committee payment</PublicText></a>
-    </div> : <><form hidden={signingIn} onSubmit={reserve} className="mt-5 space-y-4">
+    </div> : <><form hidden={Boolean(signingIn)} onSubmit={reserve} className="mt-5 space-y-4">
       <fieldset disabled={state.busy} className="space-y-4">
         <label className="block"><PublicText>Sponsor name</PublicText><input className="input mt-1" name="sponsor_name" maxLength={160} required autoComplete="name"/></label>
         <label className="block"><PublicText>Mobile number for the receipt</PublicText><input className="input mt-1" name="sponsor_phone" type="tel" maxLength={16} autoComplete="tel" onChange={() => setPhoneCheck(null)}/></label>
@@ -128,7 +150,7 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
           phoneCheck && !phoneCheck.proof ? <PublicText>Send verification code</PublicText> : <><PublicText>Reserve share</PublicText> · {rupees(amount)}</>}
       </button>
     </form>{signingIn && <div className="mt-4">
-      <Phase1Login onSignedIn={finishSignIn}/>
+      <Phase1Login onSignedIn={finishSignIn} initialPhone={signingIn}/>
       <button type="button" className="btn-g mt-3" onClick={() => setSigningIn(false)}><PublicText>Back to reservation</PublicText></button>
     </div>}</>}
   </dialog>

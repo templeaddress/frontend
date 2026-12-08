@@ -23,7 +23,7 @@ function mobileIdentifier(countryCode, value) {
 
 // The original Login/Register panel uses the current verified-login API for account creation.
 // Staff password challenges and CAPTCHA requirements are always decided by the server.
-export default function Phase1Login({ initialMode = 'login', onSignedIn }) {
+export default function Phase1Login({ initialMode = 'login', onSignedIn, initialPhone = '' }) {
   const router = useRouter()
   const params = useSearchParams()
   const googleButton = useRef(null)
@@ -32,8 +32,8 @@ export default function Phase1Login({ initialMode = 'login', onSignedIn }) {
   const recaptchaPolicy = useRef(null)
   const [mode, setMode] = useState(initialMode)
   const [step, setStep] = useState('identify')
-  const [countryCode, setCountryCode] = useState('+91')
-  const [identifier, setIdentifier] = useState('')
+  const [countryCode, setCountryCode] = useState(() => countryOptions.find(code => initialPhone.startsWith(code)) || '+91')
+  const [identifier, setIdentifier] = useState(() => cleanMobile(initialPhone, countryCode))
   const [activeIdentifier, setActiveIdentifier] = useState('')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
