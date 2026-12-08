@@ -8,16 +8,21 @@ import { specialPoojaBody } from '@/lib/special-pooja'
 
 const money = value => `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
-export function SpecialPoojaForm({ value = {}, create = false, busy, onSubmit, onCancel }) {
+export function SpecialPoojaForm({ value = {}, create = false, allowSchedule = false, busy, onSubmit, onCancel }) {
   const prasadam = value.prasadam_details || {}, home = prasadam.home_delivery || {}
-  return <form className="grid gap-4 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); onSubmit(specialPoojaBody(new FormData(event.currentTarget), { create })) }}>
+  return <form className="grid gap-4 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); onSubmit(specialPoojaBody(new FormData(event.currentTarget), { create, allowSchedule })) }}>
     <Field label="Name (English)"><Input name="name_en" required maxLength={255} defaultValue={value.name_en || ''}/></Field>
     <Field label="Name (Malayalam)"><Input name="name_ml" maxLength={255} defaultValue={value.name_ml || ''}/></Field>
     <Field label="Description" className="sm:col-span-2"><textarea name="description_en" className="input" rows={2} defaultValue={value.description_en || ''}/></Field>
     <Field label="Price (₹)"><Input name="price" type="number" min="0.01" step="0.01" required defaultValue={value.price || ''}/></Field>
     <Field label="Book at least (hours ahead)"><Input name="lead_time_hours" type="number" min="0" defaultValue={value.lead_time_hours ?? 8}/></Field>
-    <Field label="Places per date"><Input name="default_capacity" type="number" min="1" defaultValue={value.default_capacity || 10}/></Field>
-    {create ? <><Field label="First date"><Input name="date" type="date" required/></Field><Field label="Start time"><Input name="start_time" type="time" required/></Field></> : null}
+    <Field label="Booking slots per day"><Input name="default_capacity" type="number" min="1" max="100000" required defaultValue={value.default_capacity || 10}/></Field>
+    {(create || allowSchedule) && <>
+      {!create && <p className="text-sm text-brown-600 sm:col-span-2">Enter a date range and time to add daily sessions or update slots for sessions at that time. Leave the schedule blank to edit details only.</p>}
+      <Field label="First performance date"><Input name="date" type="date" required={create}/></Field>
+      <Field label="Last performance date (optional)"><Input name="last_date" type="date"/></Field>
+      <Field label="Daily start time"><Input name="start_time" type="time" required={create}/></Field>
+    </>}
     <h3 className="font-semibold sm:col-span-2">Prasadam options</h3>
     <label className="flex items-center gap-2 text-sm"><input name="collection" type="checkbox" defaultChecked={prasadam.collection ?? true}/>Prasadam counter (collect at temple)</label>
     <label className="flex items-center gap-2 text-sm"><input name="delivery_enabled" type="checkbox" defaultChecked={Boolean(home.enabled)}/>Post / courier delivery</label>
@@ -39,7 +44,7 @@ export function VendorSpecialPoojas({ listing }) {
   return <section className="mt-10">
     <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">Special poojas</h2><button className="btn-p" onClick={() => setEditing('new')}>Add special pooja</button></div>
     {message ? <p role="status" className="mb-3 rounded-lg bg-amber-50 p-3 text-sm">{message}</p> : null}
-    {editing ? <div className="mb-6 rounded-2xl border border-brown-100 bg-white p-5"><SpecialPoojaForm create={editing === 'new'} value={editing === 'new' ? {} : editing} busy={busy} onCancel={() => setEditing(null)}
+    {editing ? <div className="mb-6 rounded-2xl border border-brown-100 bg-white p-5"><SpecialPoojaForm create={editing === 'new'} allowSchedule value={editing === 'new' ? {} : editing} busy={busy} onCancel={() => setEditing(null)}
       onSubmit={body => run(() => editing === 'new' ? clientApi(base, { method: 'POST', body }) : clientApi(`${base}/${editing.uuid}`, { method: 'PATCH', body }), editing === 'new' ? 'Sent to TempleAddress for review.' : 'Saved.')}/></div> : null}
     <div className="overflow-x-auto rounded-2xl border border-brown-100 bg-white"><table className="w-full text-sm"><thead><tr>{['Special pooja', 'Price', 'Next date', 'Prasadam', 'Status', ''].map(label => <th key={label} className="th">{label}</th>)}</tr></thead><tbody>
       {rows.map(row => <tr key={row.uuid}>
