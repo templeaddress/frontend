@@ -9,14 +9,14 @@ import { indiaDate } from '@/lib/booking-dates'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
-export default function VendorCatalogue({ listing, kind }) {
+export default function VendorCatalogue({ listing, kind, defaultDailyCapacity = 20 }) {
   const root = `me/managed-listings/${listing.uuid}/${kind}`, state = useVendorQuery(root), action = useVendorAction()
   const [editing, setEditing] = useState(null), [blocked, setBlocked] = useState([]), [masters, setMasters] = useState({})
   const pooja = kind === 'poojas', service = kind === 'service-offerings', label = pooja ? 'pooja' : service ? 'service' : 'donation purpose'
   const id = row => row.uuid || row.id
   async function open(row) {
     await action.run(async () => {
-      const data = row ? await clientApi(`${root}/${id(row)}`) : { is_active: true, booking_mode: 'online', price: '', daily_capacity: 20, lead_time_hours: 8, required_devotee_fields: ['name', 'star'], weekday_mask: [] }
+      const data = row ? await clientApi(`${root}/${id(row)}`) : { is_active: true, booking_mode: 'online', price: '', daily_capacity: defaultDailyCapacity, lead_time_hours: 8, required_devotee_fields: ['name', 'star'], weekday_mask: [] }
       const values = pooja ? await Promise.all([clientApi('master-values/pooja_category', { auth: false }), clientApi('master-values/deity', { auth: false }), row ? clientApi(`${root}/${id(row)}/blocked-dates`) : Promise.resolve([])]) : []
       if (pooja) { setMasters({ category: values[0], deity: values[1] }); setBlocked(values[2]) }
       setEditing({ ...data, uuid: row?.uuid, id: row?.id })
