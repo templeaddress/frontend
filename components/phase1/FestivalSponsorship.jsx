@@ -26,6 +26,7 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
   const shares = [item.free_full > 0 && 100, item.free_half > 0 && 50].filter(Boolean)
   const [share, setShare] = useState(shares.includes(initialShare) ? initialShare : shares[0])
   const [state, setState] = useState({ busy: false, error: '', reservation: null })
+  const [phoneCheck, setPhoneCheck] = useState(null)
   const amount = share === 50 ? item.half_price ?? sponsorshipAmount(item.price, 50) : item.full_price ?? item.price
 
   useEffect(() => {
@@ -53,13 +54,33 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
     working.current = true
     setState({ busy: true, error: '', reservation: null })
     try {
+      let proof = phoneCheck?.proof
+      if (phoneCheck && !proof) {
+        const verification = await clientApi(`${base}/sponsor-phone-otp`, {
+          method: 'POST',
+          body: {
+            sponsor_phone: body.sponsor_phone,
+            ...(phoneCheck.challenge ? { challenge_uuid: phoneCheck.challenge, otp: fields.get('otp') } : {}),
+          },
+        })
+        if (!verification.phone_proof) {
+          setPhoneCheck({ challenge: verification.challenge_uuid, destination: verification.destination })
+          setState({ busy: false, error: '', reservation: null })
+          return
+        }
+        proof = verification.phone_proof
+        setPhoneCheck({ proof })
+      }
       const result = await clientApi(`${base}/programme-reservations`, {
-        method: 'POST', body, headers: { 'Idempotency-Key': attempt.current.key },
+        method: 'POST', body: { ...body, ...(proof ? { phone_proof: proof } : {}) },
+        headers: { 'Idempotency-Key': attempt.current.key },
       })
       setState({ busy: false, error: '', reservation: result })
       onAvailabilityChanged()
     } catch (error) {
-      setState({ busy: false, error: error.message || 'Could not reserve this programme.', reservation: null })
+      if (error.fields?.sponsor_phone) setPhoneCheck({})
+      const detail = Object.values(error.fields || {}).flat().find(value => typeof value === 'string')
+      setState({ busy: false, error: detail || error.message || 'Could not reserve this programme.', reservation: null })
       onAvailabilityChanged()
     } finally {
       working.current = false
@@ -83,7 +104,13 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
     </div> : <form onSubmit={reserve} className="mt-5 space-y-4">
       <fieldset disabled={state.busy} className="space-y-4">
         <label className="block"><PublicText>Sponsor name</PublicText><input className="input mt-1" name="sponsor_name" maxLength={160} required autoComplete="name"/></label>
-        <label className="block"><PublicText>Mobile number for the receipt</PublicText><input className="input mt-1" name="sponsor_phone" type="tel" maxLength={16} autoComplete="tel"/></label>
+        <label className="block"><PublicText>Mobile number for the receipt</PublicText><input className="input mt-1" name="sponsor_phone" type="tel" maxLength={16} autoComplete="tel" onChange={() => setPhoneCheck(null)}/></label>
+        {phoneCheck?.challenge && <div className="space-y-2">
+          <label className="block"><PublicText>Verification code sent to</PublicText> {phoneCheck.destination}
+            <input className="input mt-1" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required/>
+          </label>
+          <button type="button" className="text-sm underline" onClick={() => setPhoneCheck({})}><PublicText>Request a new code</PublicText></button>
+        </div>}
         <label className="flex items-start gap-2 text-sm"><input name="publish_sponsor_name" type="checkbox" className="mt-1"/> <span><PublicText>Show my sponsor name on the festival page after payment.</PublicText></span></label>
         <fieldset>
           <legend className="mb-2 font-semibold"><PublicText>Choose a share</PublicText></legend>
@@ -95,7 +122,10 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
       </fieldset>
       <p className="text-sm text-brown-600"><PublicText>Programme organised by</PublicText> {listing.name_en}</p>
       {state.error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{state.error}</p>}
-      <button className="btn-p w-full" disabled={state.busy || !share}>{state.busy ? <PublicText>Reserving…</PublicText> : <><PublicText>Reserve share</PublicText> · {rupees(amount)}</>}</button>
+      <button className="btn-p w-full" disabled={state.busy || !share}>
+        {state.busy ? <PublicText>Please wait…</PublicText> : phoneCheck?.challenge ? <PublicText>Verify and reserve</PublicText> :
+          phoneCheck && !phoneCheck.proof ? <PublicText>Send verification code</PublicText> : <><PublicText>Reserve share</PublicText> · {rupees(amount)}</>}
+      </button>
     </form>}
   </dialog>
 }
