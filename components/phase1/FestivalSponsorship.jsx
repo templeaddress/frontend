@@ -67,7 +67,7 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
           if (challenge.recaptcha_required || challenge.staff_login_required || challenge.password_required) {
             setSigningIn(body.sponsor_phone)
           } else if (challenge.otp_sent && challenge.challenge_uuid) {
-            setPhoneCheck({ guest: true, challenge: challenge.challenge_uuid, destination: challenge.destination })
+            setPhoneCheck({ guest: true, challenge: challenge.challenge_uuid, destination: challenge.destination, debugCode: challenge.debug_otp })
           } else {
             throw new Error('Could not send a verification code. Try again.')
           }
@@ -86,7 +86,7 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
           },
         })
         if (!verification.phone_proof) {
-          setPhoneCheck({ challenge: verification.challenge_uuid, destination: verification.destination })
+          setPhoneCheck({ challenge: verification.challenge_uuid, destination: verification.destination, debugCode: verification.debug_otp })
           setState({ busy: false, error: '', reservation: null })
           return
         }
@@ -129,7 +129,9 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
         <label className="block"><PublicText>Sponsor name</PublicText><input className="input mt-1" name="sponsor_name" maxLength={160} required autoComplete="name"/></label>
         <label className="block"><PublicText>Mobile number for the receipt</PublicText><input className="input mt-1" name="sponsor_phone" type="tel" maxLength={16} autoComplete="tel" onChange={() => setPhoneCheck(null)}/></label>
         {phoneCheck?.challenge && <div className="space-y-2">
-          <label className="block"><PublicText>Verification code sent to</PublicText> {phoneCheck.destination}
+          <label className="block">{phoneCheck.debugCode
+            ? <><PublicText>Demo verification code</PublicText> <strong className="tabular-nums">{phoneCheck.debugCode}</strong></>
+            : <><PublicText>Verification code sent to</PublicText> {phoneCheck.destination}</>}
             <input className="input mt-1" name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required/>
           </label>
           <button type="button" className="text-sm underline" onClick={() => setPhoneCheck({})}><PublicText>Request a new code</PublicText></button>
