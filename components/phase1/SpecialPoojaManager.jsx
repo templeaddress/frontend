@@ -40,6 +40,16 @@ export function VendorSpecialPoojas({ listing }) {
   const load = useCallback(() => clientApi(base).then(setRows).catch(error => setMessage(error.message)), [base])
   useEffect(() => { load() }, [load])
   const run = async (task, done) => { setBusy(true); setMessage(''); try { await task(); setEditing(null); setMessage(done); await load() } catch (error) { setMessage(error.message) } finally { setBusy(false) } }
+  const saveSchedule = async (path, method, body) => {
+    setBusy(true); setMessage('')
+    try {
+      await clientApi(path, { method, ...(body ? { body } : {}) })
+      setEditing(await clientApi(`${base}/${editing.uuid}`))
+      await load()
+      setMessage('Schedule updated.')
+    } catch (error) { setMessage(Object.values(error.fields || {}).flat()[0] || error.message) }
+    finally { setBusy(false) }
+  }
   if (listing.listing_type === 'service') return null
   return <section className="mt-10">
     <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">Special poojas</h2><button className="btn-p" onClick={() => setEditing('new')}>Add special pooja</button></div>
@@ -48,15 +58,38 @@ export function VendorSpecialPoojas({ listing }) {
       onSubmit={body => run(() => editing === 'new' ? clientApi(base, { method: 'POST', body }) : clientApi(`${base}/${editing.uuid}`, { method: 'PATCH', body }), editing === 'new' ? 'Sent to TempleAddress for review.' : 'Saved.')}/>
       {editing !== 'new' && <details className="mt-6 border-t border-brown-100 pt-4">
         <summary className="cursor-pointer font-semibold">Daily capacity by date</summary>
-        <p className="mt-2 text-sm text-brown-600">Update the booking limit for an existing session.</p>
-        {(editing.occurrences || []).filter(row => row.status === 'scheduled').map(row => <form key={row.uuid} className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => {
+        <p className="mt-2 text-sm text-brown-600">Add a session, edit its schedule and capacity, or withdraw it if it has no reservations.</p>
+        <form className="mt-3 grid gap-3 sm:grid-cols-4" onSubmit={event => {
           event.preventDefault()
-          const capacity = Number(new FormData(event.currentTarget).get('capacity'))
-          run(() => clientApi(`${base}/${editing.uuid}`, { method: 'PATCH', body: { occurrence_capacity: { occurrence_uuid: row.uuid, capacity } } }), 'Daily capacity updated.')
+          const body = Object.fromEntries(new FormData(event.currentTarget))
+          if (!body.end_time) delete body.end_time
+          saveSchedule(`${base}/${editing.uuid}/occurrences`, 'POST', body)
         }}>
-          <Field label={`${row.date} · ${row.start_time.slice(0, 5)}`}><Input name="capacity" type="number" min="1" max="100000" required defaultValue={row.capacity}/></Field>
-          <button className="btn-g" disabled={busy}>Save capacity</button>
-        </form>)}
+          <Field label="New date"><Input name="date" type="date" required/></Field>
+          <Field label="Start time"><Input name="start_time" type="time" required/></Field>
+          <Field label="End time"><Input name="end_time" type="time"/></Field>
+          <Field label="Capacity"><Input name="capacity" type="number" min="1" defaultValue={editing.default_capacity || 1} required/></Field>
+          <button className="btn-g sm:col-span-4" disabled={busy}>Add occurrence</button>
+        </form>
+        {(editing.occurrences || []).filter(row => row.status === 'scheduled').map(row => {
+          const path = `${base}/${editing.uuid}/occurrences/${row.uuid}`
+          return <form key={row.uuid} className="mt-4 grid gap-3 rounded-xl border border-brown-100 p-3 sm:grid-cols-4" onSubmit={event => {
+            event.preventDefault()
+            const body = Object.fromEntries(new FormData(event.currentTarget))
+            saveSchedule(path, 'PATCH', { ...body, end_time: body.end_time || null })
+          }}>
+            <Field label="Date"><Input name="date" type="date" required defaultValue={row.date}/></Field>
+            <Field label="Start time"><Input name="start_time" type="time" step="1" required defaultValue={row.start_time}/></Field>
+            <Field label="End time"><Input name="end_time" type="time" step="1" defaultValue={row.end_time || ''}/></Field>
+            <Field label="Capacity"><Input name="capacity" type="number" min="1" required defaultValue={row.capacity}/></Field>
+            <div className="flex flex-wrap gap-2 sm:col-span-4">
+              <button className="btn-g" disabled={busy}>Save occurrence</button>
+              <button type="button" className="btn-g" disabled={busy} onClick={() => {
+                if (window.confirm('Withdraw this occurrence?')) saveSchedule(path, 'DELETE')
+              }}>Withdraw</button>
+            </div>
+          </form>
+        })}
         {!editing.occurrences?.some(row => row.status === 'scheduled') && <p className="mt-2 text-sm">No scheduled sessions.</p>}
       </details>}
     </div> : null}
