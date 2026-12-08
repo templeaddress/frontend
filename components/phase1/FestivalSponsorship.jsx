@@ -1,84 +1,211 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import PublicText, { useContentLanguage } from '@/components/PublicText'
 import { clientApi, requireAuth } from '@/lib/client-api'
 import { newKey, rupees, sponsorshipAmount } from '@/lib/committee-api'
 
-export default function FestivalSponsorship({ listing }) {
-  const router = useRouter()
-  const base = `committee/public/committees/${listing.uuid}`
-  const [items, setItems] = useState([])
-  const [day, setDay] = useState('')
-  const [selected, setSelected] = useState(null)
-  const [share, setShare] = useState(100)
-  const [attempt, setAttempt] = useState(null)
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [reservation, setReservation] = useState(null)
-  const pledgeAmount = selected ? sponsorshipAmount(selected.price, share) : 0
-  useEffect(() => {
-    let active = true
-    clientApi(`${base}/sponsorships`, { auth: false }).then(data => {
-      if (active) setItems(data.items)
-    }, () => {})
-    return () => { active = false }
-  }, [base])
+function programmeDate(value, locale) {
+  if (!value) return null
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+  }).format(new Date(`${value}T00:00:00Z`))
+}
 
-  async function sponsor(event) {
+function programmeName(item, malayalam) {
+  return malayalam ? item.name_ml || item.name_en : item.name_en || item.name_ml
+}
+
+function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailabilityChanged, locale, malayalam }) {
+  const router = useRouter()
+  const dialog = useRef(null)
+  const attempt = useRef(null)
+  const working = useRef(false)
+  const titleId = useId()
+  const shares = [item.free_full > 0 && 100, item.free_half > 0 && 50].filter(Boolean)
+  const [share, setShare] = useState(shares.includes(initialShare) ? initialShare : shares[0])
+  const [state, setState] = useState({ busy: false, error: '', reservation: null })
+  const amount = share === 50 ? item.half_price ?? sponsorshipAmount(item.price, 50) : item.full_price ?? item.price
+
+  useEffect(() => {
+    const element = dialog.current
+    element.showModal()
+    return () => element.close()
+  }, [])
+
+  async function reserve(event) {
     event.preventDefault()
-    if (!requireAuth(router, `${window.location.pathname}${window.location.search}#festival-sponsorship`)) return
-    const values = Object.fromEntries(new FormData(event.currentTarget))
-    if (!values.sponsor_phone) delete values.sponsor_phone
-    const body = { ...values, item_uuid: selected.uuid, share_percent: share, amount: pledgeAmount.toFixed(2) }
+    if (working.current) return
+    const url = new URL(window.location.href)
+    url.searchParams.set('tab', 'programme-sponsorships')
+    url.searchParams.set('programme', item.uuid)
+    url.searchParams.set('share', String(share))
+    if (!requireAuth(router, url.pathname + url.search)) return
+
+    const fields = new FormData(event.currentTarget)
+    const body = {
+      item_uuid: item.uuid, share_percent: share, sponsor_name: fields.get('sponsor_name').trim(),
+      sponsor_phone: fields.get('sponsor_phone').trim(), publish_sponsor_name: fields.has('publish_sponsor_name'),
+    }
     const fingerprint = JSON.stringify(body)
-    const key = attempt?.fingerprint === fingerprint ? attempt.key : newKey()
-    setAttempt({ fingerprint, key })
-    setBusy(true)
-    setError('')
+    if (attempt.current?.fingerprint !== fingerprint) attempt.current = { fingerprint, key: newKey() }
+    working.current = true
+    setState({ busy: true, error: '', reservation: null })
     try {
-      const result = await clientApi(`${base}/pledges`, { method: 'POST', body, headers: { 'Idempotency-Key': key } })
-      setReservation({ url: `/pay/${encodeURIComponent(result.pay_token)}`, expires: result.hold_expires_at })
-      clientApi(`${base}/sponsorships`, { auth: false }).then(data => setItems(data.items), () => {})
+      const result = await clientApi(`${base}/programme-reservations`, {
+        method: 'POST', body, headers: { 'Idempotency-Key': attempt.current.key },
+      })
+      setState({ busy: false, error: '', reservation: result })
+      onAvailabilityChanged()
     } catch (error) {
-      setError(error.message)
+      setState({ busy: false, error: error.message || 'Could not reserve this programme.', reservation: null })
+      onAvailabilityChanged()
     } finally {
-      setBusy(false)
+      working.current = false
     }
   }
 
-  if (!items.length) return null
+  return <dialog ref={dialog} aria-labelledby={titleId} onCancel={event => {
+    event.preventDefault()
+    if (!working.current) onClose()
+  }} className="m-auto max-h-[90dvh] w-11/12 max-w-lg overflow-y-auto rounded-2xl border border-brown-100 bg-white p-6 shadow-soft backdrop:bg-brown-900/60">
+    <div className="flex items-start justify-between gap-4">
+      <h3 id={titleId} className="font-display text-2xl font-semibold">{programmeName(item, malayalam)}</h3>
+      <button type="button" className="btn-g !px-3 !py-1.5" disabled={state.busy} onClick={onClose}><PublicText>Close</PublicText></button>
+    </div>
+    <p className="mt-2 text-sm text-brown-600">{[programmeDate(item.event_date, locale), item.time_text].filter(Boolean).join(' · ')}</p>
+    {state.reservation ? <div className="mt-5 space-y-3" role="status">
+      <p><PublicText>Your share is reserved until</PublicText> {new Intl.DateTimeFormat(locale, {
+        dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
+      }).format(new Date(state.reservation.hold_expires_at))} IST.</p>
+      <a className="btn-p" href={`/pay/${encodeURIComponent(state.reservation.pay_token)}`}><PublicText>Continue to committee payment</PublicText></a>
+    </div> : <form onSubmit={reserve} className="mt-5 space-y-4">
+      <fieldset disabled={state.busy} className="space-y-4">
+        <label className="block"><PublicText>Sponsor name</PublicText><input className="input mt-1" name="sponsor_name" maxLength={160} required autoComplete="name"/></label>
+        <label className="block"><PublicText>Mobile number for the receipt</PublicText><input className="input mt-1" name="sponsor_phone" type="tel" maxLength={16} autoComplete="tel"/></label>
+        <label className="flex items-start gap-2 text-sm"><input name="publish_sponsor_name" type="checkbox" className="mt-1"/> <span><PublicText>Show my sponsor name on the festival page after payment.</PublicText></span></label>
+        <fieldset>
+          <legend className="mb-2 font-semibold"><PublicText>Choose a share</PublicText></legend>
+          <div className="grid gap-2 sm:grid-cols-2">{shares.map(value => <label key={value} className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 ${share === value ? 'border-saffron-500 bg-saffron-50' : 'border-brown-100'}`}>
+            <input type="radio" name="share" checked={share === value} onChange={() => setShare(value)}/>
+            <span><PublicText>{value === 100 ? 'Full share' : 'Half share'}</PublicText><b className="block">{rupees(value === 50 ? item.half_price ?? sponsorshipAmount(item.price, 50) : item.full_price ?? item.price)}</b></span>
+          </label>)}</div>
+        </fieldset>
+      </fieldset>
+      <p className="text-sm text-brown-600"><PublicText>Programme organised by</PublicText> {listing.name_en}</p>
+      {state.error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{state.error}</p>}
+      <button className="btn-p w-full" disabled={state.busy || !share}>{state.busy ? <PublicText>Reserving…</PublicText> : <><PublicText>Reserve share</PublicText> · {rupees(amount)}</>}</button>
+    </form>}
+  </dialog>
+}
+
+export default function FestivalSponsorship({ listing }) {
+  const base = `committee/public/committees/${listing.uuid}`
+  const language = useContentLanguage()
+  const malayalam = language === 'ml'
+  const locale = malayalam ? 'ml-IN' : 'en-IN'
+  const [data, setData] = useState(null)
+  const [loadError, setLoadError] = useState('')
+  const [day, setDay] = useState('')
+  const [selected, setSelected] = useState(null)
+  const request = useRef(0)
+  const initialSelection = useRef(true)
+
+  const load = useCallback(async () => {
+    const version = ++request.current
+    try {
+      const result = await clientApi(`${base}/programme-sponsorships`, { auth: false })
+      if (version !== request.current) return
+      setData(result)
+      setLoadError('')
+      if (initialSelection.current) {
+        initialSelection.current = false
+        const params = new URLSearchParams(window.location.search)
+        const item = result.items.find(row => row.uuid === params.get('programme') && row.price != null && !row.sold_out)
+        if (item && result.online_payment_available) {
+          setDay(item.event_date || '')
+          setSelected({ item, share: Number(params.get('share')) })
+        }
+      }
+    } catch (error) {
+      if (version === request.current) setLoadError(error.message || 'Could not load programme sponsorships.')
+    }
+  }, [base])
+
+  useEffect(() => {
+    load()
+    return () => { request.current++ }
+  }, [load])
+
+  function close() {
+    setSelected(null)
+    const url = new URL(window.location.href)
+    url.searchParams.delete('programme')
+    url.searchParams.delete('share')
+    window.history.replaceState(null, '', url)
+  }
+
+  const items = data?.items || []
   const days = [...new Set(items.map(item => item.event_date).filter(Boolean))].sort()
   const visible = day ? items.filter(item => item.event_date === day) : items
-  return <section id="festival-sponsorship" className="card space-y-4 p-5">
-    <h2 className="text-xl font-semibold">Support this festival</h2>
-    {days.length > 0 && <label className="block">Festival day<select className="input" value={day} onChange={event => { setDay(event.target.value); setSelected(null); setReservation(null) }} disabled={busy}>
-      <option value="">All days</option>{days.map(date => <option key={date}>{date}</option>)}
-    </select></label>}
-    <ul className="divide-y">{visible.map(item => <li key={item.uuid} className="flex flex-wrap items-center justify-between gap-3 py-3">
-      <div><p className="font-semibold">{item.name_en}</p>{item.name_ml && <p lang="ml">{item.name_ml}</p>}
-        <p className="text-sm">{[item.event_date, item.time_text, item.price == null ? 'Contact the committee for pricing' : rupees(item.price)].filter(Boolean).join(' · ')}</p>
-      </div>
-      {item.sold_out ? <span className="text-sm">Fully sponsored</span> : item.price != null && <button className="btn-g" disabled={busy} onClick={() => {
-        setSelected(item); setShare(item.free_full ? 100 : 50); setAttempt(null); setReservation(null); setError('')
-      }}>Sponsor {item.name_en}</button>}
-    </li>)}</ul>
-    {selected && (reservation ? <div className="space-y-2" role="status">
-      <p>{reservation.expires
-        ? <>Reserved until <time dateTime={reservation.expires}>{new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(reservation.expires))}</time> IST (about 60 minutes).</>
-        : 'Reserved for 60 minutes.'} Pay before then or the slot is released.</p>
-      <a className="btn-p" href={reservation.url}>Open pay link</a>
-    </div> :
-      <form key={selected.uuid} onSubmit={sponsor} aria-label="Festival sponsorship" className="grid gap-3 border-t pt-4">
-        <h3 className="font-semibold">{selected.name_en}</h3>
-        <label>Public sponsor name<input className="input" name="sponsor_name" maxLength={160} required/></label>
-        <label>Mobile number for the receipt<input className="input" name="sponsor_phone" type="tel" pattern="\+?[0-9]{10,15}"/></label>
-        <label>Sponsorship share<select className="input" value={share} onChange={event => setShare(Number(event.target.value))}>
-          {selected.free_full > 0 && <option value={100}>Full share</option>}
-          {selected.free_half > 0 && <option value={50}>Half share</option>}
-        </select></label>
-        <button className="btn-p justify-self-start" disabled={busy}>{busy ? 'Reserving…' : `Reserve for ${rupees(pledgeAmount)}`}</button>
-        {error && <p role="alert" className="text-red-800">{error}</p>}
-      </form>)}
+  const groups = [...new Set(visible.map(item => item.event_date || ''))]
+
+  return <section id="festival-sponsorship" className="space-y-5 scroll-mt-36">
+    <header className="card p-5 sm:p-6">
+      <h2 className="font-display text-2xl font-semibold"><PublicText>Programme Sponsorships</PublicText></h2>
+      {data?.event_book && <p className="mt-1 text-sm text-brown-600">{malayalam ? data.event_book.name_ml || data.event_book.name : data.event_book.name}</p>}
+      <p className="mt-2 text-sm text-brown-700"><PublicText>Choose a programme and reserve an available share for the festival committee.</PublicText></p>
+      {days.length > 0 && <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Festival days">
+        <button className={day ? 'btn-g' : 'btn-p'} type="button" aria-pressed={!day} onClick={() => setDay('')}><PublicText>All days</PublicText></button>
+        {days.map(value => <button key={value} className={day === value ? 'btn-p' : 'btn-g'} type="button" aria-pressed={day === value} onClick={() => setDay(value)}>
+          {programmeDate(value, locale)}
+        </button>)}
+      </div>}
+    </header>
+    {loadError ? <div role="alert" className="card p-5"><p>{loadError}</p><button type="button" className="btn-g mt-2" onClick={load}><PublicText>Try again</PublicText></button></div> :
+      !data ? <p role="status"><PublicText>Loading programme sponsorships…</PublicText></p> :
+      !items.length ? <p className="card p-5"><PublicText>The committee has not published any programme sponsorships yet.</PublicText></p> : null}
+    {items.length > 0 && !data.online_payment_available && <p className="card p-4 text-sm"><PublicText>Contact the festival committee to sponsor a programme.</PublicText></p>}
+    {groups.map(date => <section key={date} className="space-y-3">
+      <h3 className="px-1 text-lg font-semibold">{date ? programmeDate(date, locale) : <PublicText>Other programmes</PublicText>}</h3>
+      {visible.filter(item => (item.event_date || '') === date).map(item => {
+        const paid = item.sponsored_half_units || 0
+        const reserved = item.reserved_half_units || 0
+        const name = programmeName(item, malayalam)
+        const alternate = malayalam ? item.name_en : item.name_ml
+        const fullySponsored = paid === item.total_units * 2
+        return <article key={item.uuid} className="card border-l-4 border-l-saffron-400 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              {item.time_text && <p className="mb-1 text-sm font-semibold text-saffron-800">{item.time_text}</p>}
+              <h4 className="font-display text-xl font-semibold">{name}</h4>
+              {alternate && alternate !== name && <p lang={malayalam ? 'en' : 'ml'} className="text-sm text-brown-600">{alternate}</p>}
+            </div>
+            {item.price != null && <div className="text-sm text-brown-700">
+              <p><PublicText>Full share</PublicText> · <b>{rupees(item.full_price ?? item.price)}</b></p>
+              {item.allow_half && <p><PublicText>Half share</PublicText> · <b>{rupees(item.half_price ?? sponsorshipAmount(item.price, 50))}</b></p>}
+            </div>}
+          </div>
+          {item.sponsors?.length > 0 && <p className="mt-3 text-sm text-brown-700"><PublicText>Sponsored by</PublicText> {item.sponsors.map(row => row.name).join(', ')}</p>}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-brown-100 pt-3">
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm font-medium text-brown-700">
+              {fullySponsored ? <span><PublicText>Fully sponsored</PublicText></span> : <>
+                {item.free_full > 0 && <span>{item.free_full} <PublicText>full shares available</PublicText></span>}
+                {item.free_half > 0 && <span>{item.free_full > 0 && <><PublicText>or</PublicText> </>}{item.free_half} <PublicText>half shares available</PublicText></span>}
+                {paid > 0 && <span>{paid / 2} <PublicText>shares sponsored</PublicText></span>}
+                {reserved > 0 && <span>{reserved / 2} <PublicText>shares reserved</PublicText></span>}
+                {item.sold_out && <span><PublicText>No shares currently available</PublicText></span>}
+              </>}
+            </div>
+            {item.price == null ? <span className="text-sm"><PublicText>Contact committee for price</PublicText></span> :
+              !item.sold_out && data.online_payment_available && <button className="btn-p" type="button" aria-label={`Sponsor ${name}`}
+                onClick={() => setSelected({ item, share: item.free_full ? 100 : 50 })}><PublicText>Sponsor this programme</PublicText></button>}
+          </div>
+        </article>
+      })}
+    </section>)}
+    {selected && <ProgrammeDialog key={selected.item.uuid} item={selected.item} listing={listing} base={base} locale={locale}
+      malayalam={malayalam} initialShare={selected.share} onClose={close} onAvailabilityChanged={load}/>}
   </section>
 }

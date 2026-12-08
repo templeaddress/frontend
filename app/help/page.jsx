@@ -23,7 +23,7 @@ const GUIDE = [
     ['List your temple', <><Link href="/submit-temple">Submit a temple</Link> needs no login. To manage a listing yourself, <Link href="/login?next=/account/listings/new&intent=create-profile">create a profile</Link>; our team reviews it before it goes live.</>],
     ['Bookings and daily charts', 'The temple dashboard shows today’s bookings. A daily chart is prepared automatically at the configured time and sent to the temple.'],
     ['Payouts', 'Money collected by TempleAddress is paid to the temple’s verified bank account by NEFT, with the bank reference shown against each chart. Temples can also connect their own Razorpay account.'],
-    ['Sponsorship and plans', <>Organisations and families can <Link href="/sponsor">sponsor a temple</Link>. Sponsorships receive a GST tax invoice.</>],
+    ['TempleAddress Plans & Advertising', <>Committees can <Link href="/sponsor">buy a plan</Link> for their listing. Organisations and families can fund a listing with an advertising package. TempleAddress issues a GST invoice.</>],
   ]],
 ]
 
