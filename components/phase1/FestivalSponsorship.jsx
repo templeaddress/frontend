@@ -1,10 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import PublicText, { useContentLanguage } from '@/components/PublicText'
-import { clientApi, requireAuth } from '@/lib/client-api'
+import { clientApi, hasAuthSession } from '@/lib/client-api'
 import { newKey, rupees, sponsorshipAmount } from '@/lib/committee-api'
+import Phase1Login from './Auth'
 
 function programmeDate(value, locale) {
   if (!value) return null
@@ -18,7 +18,6 @@ function programmeName(item, malayalam) {
 }
 
 function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailabilityChanged, locale, malayalam }) {
-  const router = useRouter()
   const dialog = useRef(null)
   const attempt = useRef(null)
   const working = useRef(false)
@@ -27,6 +26,8 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
   const [share, setShare] = useState(shares.includes(initialShare) ? initialShare : shares[0])
   const [state, setState] = useState({ busy: false, error: '', reservation: null })
   const [phoneCheck, setPhoneCheck] = useState(null)
+  const [signingIn, setSigningIn] = useState(false)
+  const finishSignIn = useCallback(() => setSigningIn(false), [])
   const amount = share === 50 ? item.half_price ?? sponsorshipAmount(item.price, 50) : item.full_price ?? item.price
 
   useEffect(() => {
@@ -38,11 +39,11 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
   async function reserve(event) {
     event.preventDefault()
     if (working.current) return
-    const url = new URL(window.location.href)
-    url.searchParams.set('tab', 'programme-sponsorships')
-    url.searchParams.set('programme', item.uuid)
-    url.searchParams.set('share', String(share))
-    if (!requireAuth(router, url.pathname + url.search)) return
+    if (!hasAuthSession()) {
+      setPhoneCheck(null)
+      setSigningIn(true)
+      return
+    }
 
     const fields = new FormData(event.currentTarget)
     const body = {
@@ -101,7 +102,7 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
         dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
       }).format(new Date(state.reservation.hold_expires_at))} IST.</p>
       <a className="btn-p" href={`/pay/${encodeURIComponent(state.reservation.pay_token)}`}><PublicText>Continue to committee payment</PublicText></a>
-    </div> : <form onSubmit={reserve} className="mt-5 space-y-4">
+    </div> : <><form hidden={signingIn} onSubmit={reserve} className="mt-5 space-y-4">
       <fieldset disabled={state.busy} className="space-y-4">
         <label className="block"><PublicText>Sponsor name</PublicText><input className="input mt-1" name="sponsor_name" maxLength={160} required autoComplete="name"/></label>
         <label className="block"><PublicText>Mobile number for the receipt</PublicText><input className="input mt-1" name="sponsor_phone" type="tel" maxLength={16} autoComplete="tel" onChange={() => setPhoneCheck(null)}/></label>
@@ -126,7 +127,10 @@ function ProgrammeDialog({ item, listing, base, initialShare, onClose, onAvailab
         {state.busy ? <PublicText>Please wait…</PublicText> : phoneCheck?.challenge ? <PublicText>Verify and reserve</PublicText> :
           phoneCheck && !phoneCheck.proof ? <PublicText>Send verification code</PublicText> : <><PublicText>Reserve share</PublicText> · {rupees(amount)}</>}
       </button>
-    </form>}
+    </form>{signingIn && <div className="mt-4">
+      <Phase1Login onSignedIn={finishSignIn}/>
+      <button type="button" className="btn-g mt-3" onClick={() => setSigningIn(false)}><PublicText>Back to reservation</PublicText></button>
+    </div>}</>}
   </dialog>
 }
 
