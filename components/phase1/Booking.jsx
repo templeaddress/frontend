@@ -147,8 +147,8 @@ function AddForm({ listingSlug, option, me, family, stars, onAdd, onCancel, busy
   const [star, setStar] = useState(self.star)
   const [date, setDate] = useState(option.item_type === 'special_pooja' ? option.occurrence.date : earliestDate(option))
   const [quantity, setQuantity] = useState(1)
-  const availabilityPath = option.item_type === 'pooja' && date
-    ? `listings/${encodeURIComponent(listingSlug)}/availability?${new URLSearchParams({ item: option.uuid, date })}`
+  const availabilityPath = date && ['pooja', 'special_pooja'].includes(option.item_type)
+    ? `listings/${encodeURIComponent(listingSlug)}/availability?${new URLSearchParams({ item: option.uuid, date, item_type: option.item_type })}`
     : null
   const quantityHint = availabilityPath && <RemainingSlots key={availabilityPath} path={availabilityPath}/>
   const choices = prasadamChoices(option)
@@ -170,7 +170,7 @@ function AddForm({ listingSlug, option, me, family, stars, onAdd, onCancel, busy
       <Field label={<PublicText>Devotee name</PublicText>}><Input value={devotee} onChange={event => setDevotee(event.target.value)} maxLength={160} required placeholder="Name for the sankalpam"/></Field>
       <Field label="Nakshatra (star)"><StarSelect stars={stars} value={star} onChange={event => setStar(event.target.value)}/></Field>
       {option.item_type === 'special_pooja'
-        ? <Field label="Date"><p className="input bg-brown-50">{option.occurrence.date} · {option.occurrence.start_time?.slice(0, 5)}</p></Field>
+        ? <Field label="Date"><p className="input bg-brown-50">{option.occurrence.date} · {option.occurrence.start_time?.slice(0, 5)}{option.occurrence.end_time ? ' – ' + option.occurrence.end_time.slice(0, 5) : ''}</p></Field>
         : <Field label={<PublicText>Pooja date</PublicText>} hint={option.is_live ? 'Live pooja: today only, until its end time.' : `Book at least ${option.lead_time_hours || 0} hours ahead; tomorrow closes at 7:30 PM.`}><Input type="date" min={earliestDate(option)} max={option.is_live ? indiaDate() : undefined} value={date} onChange={event => setDate(event.target.value)} required/></Field>}
       <Field label="Prasadam"><select className="input" value={prasadam} onChange={event => setPrasadam(event.target.value)}>{choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
       <Field label={<PublicText>Quantity</PublicText>} hint={quantityHint}><Input type="number" min="1" max="20" value={quantity} onChange={event => setQuantity(event.target.value)} required/></Field>

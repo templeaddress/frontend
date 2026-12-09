@@ -63,12 +63,17 @@ function EntryForm({ label, path, fields, after, transform, method = 'POST', ide
   const [message, setMessage] = useState('')
   const [failure, setFailure] = useState('')
   const [retry, setRetry] = useState(null)
+  const [live, setLive] = useState({})
+  // A field with `when: { other: 'value' }` is shown only while that other field holds the value.
+  const current = name => live[name] ?? fields.find(item => item.name === name)?.initial ?? ''
+  const visible = fields.filter(item => !item.when || Object.entries(item.when).every(([name, value]) => current(name) === value))
   async function submit(event) {
     event.preventDefault()
     if (busy || (confirmation && !window.confirm(confirmation))) return
     const form = event.currentTarget
     const data = new FormData(form)
     const values = Object.fromEntries([...data].filter(([, value]) => typeof value === 'string' ? value !== '' : value.size))
+    for (const item of fields.filter(entry => entry.multiple)) values[item.name] = data.getAll(item.name).filter(Boolean)
     let body = transform ? transform(values) : values
     if (Object.values(values).some(value => value instanceof File)) {
       body = new FormData()
@@ -82,6 +87,7 @@ function EntryForm({ label, path, fields, after, transform, method = 'POST', ide
     try {
       const result = await clientApi(path, { method, body, headers: idempotent ? { 'Idempotency-Key': attempt.key } : {} })
       form.reset()
+      setLive({})
       setRetry(null)
       setMessage('Saved.')
       after?.(result)
@@ -95,17 +101,21 @@ function EntryForm({ label, path, fields, after, transform, method = 'POST', ide
       setBusy(false)
     }
   }
-  return <form className="card my-3 p-4" onSubmit={submit} aria-label={label}>
-    {fields.length > 0 && <div className={`mb-3 grid gap-3 ${fields.length > 1 && !compact ? 'sm:grid-cols-2 lg:grid-cols-3' : ''}`}>{fields.map(({ name, label: caption, options, optional: notRequired, initial, ...props }) =>
-      <label key={name} className="grid gap-1 text-sm font-medium">{caption}
-        {options ? <select className="input" name={name} required={!notRequired} defaultValue={initial || ''}>
+  return <form className="card my-3 p-4" onSubmit={submit} aria-label={label} onChange={event => setLive(previous => ({ ...previous, [event.target.name]: event.target.value }))}>
+    {fields.length > 0 && <h3 className="mb-3 text-base font-semibold text-brown-900">{label}</h3>}
+    {fields.length > 0 && <div className={`mb-4 grid gap-4 ${fields.length > 1 && !compact ? 'sm:grid-cols-2 lg:grid-cols-3' : ''}`}>{visible.map(({ name, label: caption, options, optional: notRequired, initial, when, multiple, ...props }) =>
+      <label key={name} className="grid content-start gap-1.5 text-sm font-semibold text-brown-800">
+        <span>{caption}{!notRequired && <span aria-hidden="true" className="ml-0.5 text-red-700">*</span>}</span>
+        {options && multiple ? <select className="input h-32" name={name} multiple>
+          {options.map(([value, option]) => <option key={value} value={value}>{option}</option>)}
+        </select> : options ? <select className="input" name={name} required={!notRequired} defaultValue={initial || ''}>
           <option value="">{notRequired ? 'None' : 'Select'}</option>
           {options.map(([value, option]) => <option key={value} value={value}>{option}</option>)}
         </select> : <input className="input" name={name} required={!notRequired} defaultValue={initial} {...props}/>}
       </label>)}</div>}
-    <button className="btn-p" disabled={busy}>{busy ? 'Saving…' : label}</button>
-    {message && <p role="status" className="mt-2 text-sm">{message}</p>}
-    {failure && <p role="alert" className="mt-2 text-sm text-red-800">{failure}</p>}
+    <button className="btn-p w-full sm:w-auto" disabled={busy}>{busy ? 'Saving…' : label}</button>
+    {message && <p role="status" className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm font-medium text-green-900">{message}</p>}
+    {failure && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{failure}</p>}
   </form>
 }
 
@@ -168,6 +178,49 @@ function PaymentHistory({ path, after }) {
         fields={[field('reason', 'Reason', { maxLength: 255 })]} confirmation="Reverse this payment in the committee accounts? This does not refund funds through a payment gateway." after={() => { detail.reload(); after() }}/>}
     </div>)}
   </details>
+}
+
+function SponsorshipRequests({ base, write, after }) {
+  const requests = useResource(`${base}/sponsorship-requests`)
+  const rows = Array.isArray(requests.value) ? requests.value : []
+  const open = rows.filter(row => row.status === 'new')
+  const reload = () => { requests.reload(); after() }
+  return <div className="card my-3 p-4"><h3 className="font-semibold">Public sponsorship requests</h3>
+    <p className="text-sm">Visitors only send their name, mobile and share. Accept a request to reserve it and create the proforma payment link, then share the link or record the payment yourself.</p>
+    {requests.error && <p role="alert">{requests.error}</p>}
+    {open.length === 0 && <p className="mt-2 text-sm">No new requests.</p>}
+    {open.map(row => <div key={row.uuid} className="mt-3 border-t pt-3 text-sm">
+      <p className="font-medium">{row.sponsor_name} · {row.sponsor_phone}</p>
+      <p>{row.item}{row.event_date ? ` · ${new Date(row.event_date).toLocaleDateString('en-IN')}` : ''} · {row.share_percent === 50 ? 'Half share' : 'Full share'}{row.price ? ` · ₹${row.price}` : ''}</p>
+      {write && <div className="mt-1 flex flex-wrap gap-3">
+        <EntryForm label="Accept and create payment link" path={`${base}/sponsorship-requests/${row.uuid}/accept`}
+          fields={row.price ? [] : [optional('amount', 'Agreed amount (₹)', { type: 'number', min: 0, step: '0.01' })]} after={reload}/>
+        <EntryForm label="Dismiss" path={`${base}/sponsorship-requests/${row.uuid}/dismiss`} fields={[]} confirmation="Dismiss this request?" after={reload}/>
+      </div>}
+    </div>)}
+    {rows.filter(row => row.status === 'accepted' && row.pledge?.invoice?.pay_url).slice(0, 10).map(row => <p key={row.uuid} className="mt-2 text-sm">
+      {row.sponsor_name}: <Link className="underline" href={row.pledge.invoice.pay_url}>payment link</Link></p>)}
+  </div>
+}
+
+function MovementHistory({ path, refreshKey }) {
+  const history = useResource(`${path}/movements?r=${refreshKey}`)
+  const rows = Array.isArray(history.value) ? history.value : []
+  return <div className="card my-3 overflow-x-auto p-4"><h3 className="font-semibold">Material movement history</h3>
+    {history.loading && <p role="status">Loading…</p>}
+    {history.error && <p role="alert">{history.error}</p>}
+    {!history.loading && rows.length === 0 && <p className="text-sm">No material received or issued yet.</p>}
+    {rows.length > 0 && <table className="mt-2 w-full text-left text-sm"><thead><tr>
+      {['Date', 'Material', 'Movement', 'Quantity', 'Donor / issued to', 'Entered by'].map(label => <th key={label} className="p-2" scope="col">{label}</th>)}
+    </tr></thead><tbody>{rows.map(row => <tr key={row.uuid} className="border-t">
+      <td className="p-2">{new Date(row.date).toLocaleDateString('en-IN')}</td>
+      <td className="p-2">{row.item}</td>
+      <td className="p-2">{row.kind === 'in' ? 'Received' : row.kind === 'out' ? 'Issued' : 'Adjusted'}</td>
+      <td className="p-2 tabular-nums">{row.quantity} {row.unit}</td>
+      <td className="p-2">{row.kind === 'in' ? row.donor_name || '—' : [row.issued_to, row.department].filter(Boolean).join(' · ') || '—'}</td>
+      <td className="p-2">{row.entered_by || '—'}<span className="block text-xs text-stone-600">{row.entered_at ? new Date(row.entered_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : ''}</span></td>
+    </tr>)}</tbody></table>}
+  </div>
 }
 
 function Reports({ base, book }) {
@@ -301,6 +354,8 @@ function WorkbookImport({ base, book }) {
   }
   return <div className="card grid gap-3 p-4">
     <p className="text-sm">Upload the committee Excel workbook for <strong>{book.name}</strong>. Preview first: nothing is saved until you import. Importing the same sheet again never duplicates entries.</p>
+    <p className="text-sm"><a className="btn-g inline-flex" href="/templates/committee-import-sample.xlsx" download>Download sample workbook</a>
+      <span className="ml-2 text-stone-600">Has ready-to-fill sheets for Day Book, Budget, Programme and Pooja packages.</span></p>
     <label className="grid gap-1 text-sm font-medium">Workbook (.xlsx)
       <input className="input" type="file" accept=".xlsx,.xlsm" onChange={event => { setFile(event.target.files?.[0] || null); setSheets([]); setPreview(null); setDone(null) }}/>
     </label>
@@ -462,6 +517,7 @@ function BookWorkspace({ committee, book, section }) {
     {section === 'Token books' && configure && form('Issue token book', [
       field('code', 'Book code'), field('receipt_from', 'First receipt', { type: 'number', min: 1 }),
       field('receipt_to', 'Last receipt', { type: 'number', min: 1 }), field('issued_to_uuid', 'Collector', { options: memberOptions }), head('income'),
+      optional('allowed_head_uuids', 'Items this book may collect (hold Ctrl to pick several; blank = all)', { multiple: true, options: named((heads.value || []).filter(item => item.kind === 'income' && item.is_active), 'name_en') }),
     ], { transform: ({ head_uuid, ...values }) => ({ ...values, default_head_uuid: head_uuid }) })}
     {section === 'Budget' && configure && form('Save budget line', [
       field('head_uuid', 'Head', { options: (heads.value || []).filter(item => item.is_active).map(item => [item.uuid, `${item.kind === 'income' ? 'Income' : 'Expense'} · ${item.name_ml || item.name_en}`]) }),
@@ -483,9 +539,10 @@ function BookWorkspace({ committee, book, section }) {
         field('item_uuid', 'Material', { options: named(rows, 'name_en') }),
         field('kind', 'Movement', { options: [['in', 'Received'], ...(write ? [['out', 'Issued']] : [])], initial: 'in' }),
         field('quantity', 'Quantity', { type: 'number', min: '0.001', step: '0.001' }),
-        optional('donor_name', 'Donor'), optional('donor_phone', 'Donor mobile', { type: 'tel' }),
-        ...(write ? [optional('issued_to_uuid', 'Issued to', { options: memberOptions }), optional('department', 'Department')] : []),
+        optional('donor_name', 'Donor', { when: { kind: 'in' } }), optional('donor_phone', 'Donor mobile', { type: 'tel', when: { kind: 'in' } }),
+        ...(write ? [optional('department', 'Department (required when issuing)', { when: { kind: 'out' } })] : []),
       ], { path: `${path}/movements`, idempotent: true })}
+      <MovementHistory path={path} refreshKey={rows.map(row => `${row.received}:${row.issued}`).join('-')}/>
     </>}
     {section === 'Sponsorships' && configure && form('Add programme sponsorship', [
       field('code', 'Item code'), english, malayalam, head('income'), amount('price', 'Full share price (₹)'),
@@ -495,6 +552,19 @@ function BookWorkspace({ committee, book, section }) {
       field('allow_half', 'Allow half shares', { options: [['true', 'Yes'], ['false', 'No']], initial: 'true' }),
       field('is_public', 'Publish on festival page', { options: [['true', 'Yes'], ['false', 'No']], initial: 'true' }),
     ])}
+    {section === 'Sponsorships' && configure && <details className="card p-4"><summary className="font-semibold">Add the same sponsorship for several days</summary>
+      <p className="my-2 text-sm">Creates one item per day, e.g. “Annadanam” for every day of the festival. Item codes become the prefix plus the date.</p>
+      {form('Create for each day', [
+        field('code', 'Code prefix', { placeholder: 'ANN' }), english, malayalam, head('income'), amount('price', 'Full share price (₹)'),
+        field('category', 'Type', { options: choices(['day_sponsor', 'programme_slot', 'elephant', 'annadanam', 'kanji', 'brochure_page', 'led_wall', 'pooja_package', 'custom']) }),
+        field('start_date', 'First day', { type: 'date' }), field('end_date', 'Last day', { type: 'date' }),
+        optional('time_text', 'Programme time'),
+        field('total_units', 'Number of full shares per day', { type: 'number', min: 1, initial: '1' }),
+        field('allow_half', 'Allow half shares', { options: [['true', 'Yes'], ['false', 'No']], initial: 'true' }),
+        field('is_public', 'Publish on festival page', { options: [['true', 'Yes'], ['false', 'No']], initial: 'true' }),
+      ], { path: `${path}/range` })}
+    </details>}
+    {section === 'Sponsorships' && collect && <SponsorshipRequests base={base} write={collect} after={refresh}/>}
     {section === 'Sponsorships' && pledgeLink && <Link className="underline" href={pledgeLink}>Open the programme payment link</Link>}
     {section === 'Collections' && Array.isArray(pending.value) && <div className="card p-4"><h3 className="font-semibold">Pending cash</h3>
       {pending.value.length === 0 && <p>No cash awaiting handover.</p>}
@@ -571,7 +641,8 @@ export default function CommitteeWorkspace({ embedded = false, listingUuid = '' 
   const Container = embedded ? 'div' : 'main'
   const workspace = <Container className="mx-auto w-full max-w-6xl space-y-4 px-4 py-8">
     <h1 className="text-3xl font-semibold">Festival committee workspace</h1>
-    <div className="flex flex-wrap gap-3"><Link className="btn-g" href={book?.status === 'open' ? `/committee/field?book=${book.uuid}&tab=collect` : '/committee/field'}>Mobile field entry</Link></div>
+    <div className="flex flex-wrap gap-3"><Link className="btn-g" href={book?.status === 'open' ? `/festival/committee/field?book=${book.uuid}&tab=collect` : '/festival/committee/field'}>Mobile field entry</Link>
+      {book && available.includes('Reports') && <button type="button" className="btn-p" onClick={() => setSection('Reports')}>Day Book · daily income &amp; expense</button>}</div>
     {committees.loading && !committee && <p role="status">Loading festivals…</p>}
     {committees.error && <p role="alert">{committees.error} <Link className="underline" href="/login?next=%2Ffestival-admin%2Fcommittee">Sign in</Link></p>}
     {committees.value?.length === 0 && <p>Your account has no festival committee membership.</p>}

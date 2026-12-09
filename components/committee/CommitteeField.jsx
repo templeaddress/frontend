@@ -129,6 +129,9 @@ const MODES = [
 const BANK_KINDS = [['upi', 'UPI'], ['bank', 'Bank transfer'], ['cheque', 'Cheque']]
 const CHANNEL_LABEL = { whatsapp: 'WhatsApp', sms: 'SMS' }
 
+// Every save in field entry asks first, so a stray tap never issues a receipt or records cash.
+const confirmSave = detail => window.confirm(`സേവ് ചെയ്യട്ടെ? · Save this entry?${detail ? `\n\n${detail}` : ''}`)
+
 function suggestedReceipt(context, code) {
   const row = context.token_books.find(book => book.code === code)
   return row?.next_receipt_no ? String(row.next_receipt_no) : ''
@@ -171,7 +174,8 @@ function CollectionForm({ context, bookUuid, onSaved }) {
   const firstToken = context.token_books[0]
   const [form, setForm] = useState({ token_book_code: firstToken?.code || '', receipt_no: suggestedReceipt(context, firstToken?.code), head_uuid: firstToken?.default_head_uuid || '', amount: '', donor_name: '', donor_phone: '', payment_mode: 'cash', bank_kind: 'upi', reference: '' })
   const [state, setState] = useState({ busy: false, error: '', result: null })
-  const heads = context.heads
+  const allowedHeads = context.token_books.find(row => row.code === form.token_book_code)?.allowed_head_uuids || []
+  const heads = allowedHeads.length ? context.heads.filter(row => allowedHeads.includes(row.uuid)) : context.heads
   const fixedAmount = fixedHeadAmount(heads.find(row => row.uuid === form.head_uuid))
   const scope = fieldScope(context, bookUuid, 'collection')
   // Fill the next printed receipt number whenever the field is empty (first load, after a save, after changing token book).
@@ -184,12 +188,15 @@ function CollectionForm({ context, bookUuid, onSaved }) {
     if (name === 'token_book_code') {
       next.receipt_no = suggestedReceipt(context, value)
       const book = context.token_books.find(row => row.code === value)
-      if (book?.default_head_uuid && !current.head_uuid) next.head_uuid = book.default_head_uuid
+      const allowed = book?.allowed_head_uuids || []
+      if (allowed.length && !allowed.includes(next.head_uuid)) next.head_uuid = ''
+      if (book?.default_head_uuid && !next.head_uuid) next.head_uuid = book.default_head_uuid
     }
     return next
   })
   const submit = async (event) => {
     event.preventDefault()
+    if (!confirmSave(`Receipt ${form.receipt_no || '—'} · ${rupees(fixedAmount || form.amount)}${form.donor_name ? ` · ${form.donor_name}` : ''}`)) return
     setState({ busy: true, error: '', result: null })
     try {
       const mode = form.payment_mode === 'bank' ? form.bank_kind : form.payment_mode
@@ -258,9 +265,19 @@ function HandoverForm({ context, bookUuid, onSaved }) {
   const [form, setForm] = useState({ token_book_code: context.token_books[0]?.code || '', receipt_start: '', receipt_end: '', declared_total: '', cash_amount: '', bank_amount: '', bank_reference: '', close_token_book: false })
   const [state, setState] = useState({ busy: false, error: '', done: '' })
   const scope = fieldScope(context, bookUuid, 'remittance')
+  const handoverBook = context.token_books.find(row => row.code === form.token_book_code)
+  // Panam elpikkal: fill the book total from the receipts already recorded in this token book (editable).
+  const bookTotal = handoverBook && Number(handoverBook.recorded_total) > 0 ? String(handoverBook.recorded_total) : ''
+  const lastUsed = handoverBook ? (handoverBook.next_receipt_no ? handoverBook.next_receipt_no - 1 : handoverBook.receipt_to) : ''
+  useEffect(() => {
+    if (!handoverBook) return
+    setForm(current => ({ ...current, receipt_start: handoverBook.receipt_from, receipt_end: lastUsed >= handoverBook.receipt_from ? lastUsed : '', declared_total: bookTotal,
+      cash_amount: bookTotal, bank_amount: '' }))
+  }, [handoverBook?.code, bookTotal]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (name, value) => setForm(current => ({ ...current, [name]: value }))
   const submit = async (event) => {
     event.preventDefault()
+    if (!confirmSave(`Token book ${form.token_book_code || '—'} · Receipts ${form.receipt_start || '—'} to ${form.receipt_end || '—'} · Total ${rupees(form.declared_total || 0)}`)) return
     setState({ busy: true, error: '', done: '' })
     try {
       const body = { ...form, declared_total: form.declared_total || '0', cash_amount: form.cash_amount || '0', bank_amount: form.bank_amount || '0' }
@@ -275,6 +292,9 @@ function HandoverForm({ context, bookUuid, onSaved }) {
   return <form onSubmit={submit} className="space-y-4">
     {context.token_books.length ? <Field k="tokenBook"><select className={input} value={form.token_book_code} onChange={e => set('token_book_code', e.target.value)}>
       <option value="">—</option>{context.token_books.map(row => <option key={row.code} value={row.code}>{row.code}</option>)}</select></Field> : null}
+    {handoverBook ? <p className="rounded-xl bg-stone-100 p-3 text-sm" role="note">
+      രസീതുകൾ · Receipts {handoverBook.receipt_from}–{handoverBook.receipt_to} · First {handoverBook.receipt_from} · Last {handoverBook.receipt_to}
+      {handoverBook.next_receipt_no ? ` · Next available ${handoverBook.next_receipt_no}` : ' · No receipts left'}</p> : null}
     <div className="grid grid-cols-2 gap-3">
       <Field k="start"><input className={input} inputMode="numeric" value={form.receipt_start} onChange={e => set('receipt_start', e.target.value)}/></Field>
       <Field k="end"><input className={input} inputMode="numeric" value={form.receipt_end} onChange={e => set('receipt_end', e.target.value)}/></Field>
@@ -310,6 +330,7 @@ function FieldExtra({ mode, bookUuid, context }) {
     event.preventDefault()
     const form = event.currentTarget
     const values = Object.fromEntries(new FormData(form))
+    if (!confirmSave(`${item?.name_ml || item?.name_en || ''}${materials ? ` · ${values.quantity}` : ` · ${values.share_percent}%`}${values.donor_name || values.sponsor_name ? ` · ${values.donor_name || values.sponsor_name}` : ''}`)) return
     setState({ busy: true, error: '', done: '', link: '' })
     try {
       const body = materials
@@ -357,7 +378,7 @@ export default function CommitteeField() {
 
   useEffect(() => {
     setSession(readCommitteeSession())
-    // Stable, shareable URL: /committee/field?book=<uuid>&tab=collect survives reloads.
+    // Stable, shareable URL: /festival/committee/field?book=<uuid>&tab=collect survives reloads.
     const params = new URLSearchParams(window.location.search)
     if (params.get('book')) setBookUuid(params.get('book'))
     if (TABS.includes(params.get('tab'))) setTab(params.get('tab'))
