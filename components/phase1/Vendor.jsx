@@ -19,6 +19,7 @@ import { VendorBookingReport, VendorChartReport, VendorPayoutReport, VendorDeliv
 import VendorCatalogue from './VendorCatalogue'
 import { VendorContentEditor, VendorFinancialProfile, VendorAppointments, VendorAvailability, VendorEnquiryReport, VendorReviewReport } from './VendorWorkspace'
 import ReceiptBrandingSettings from './ReceiptBrandingSettings'
+import FestivalSettings from './FestivalSettings'
 import { staffDownload } from './StaffData'
 import { StaffDetails, StaffEmpty, StaffNotice, StaffStatus, money, staffDate, titleCase } from './StaffUI'
 
@@ -115,8 +116,8 @@ export function VendorDashboard() {
 }
 
 export function VendorBookings() {
-  const { listing, kind } = useVendor()
-  return <Page><VendorBookingReport listing={listing} title={kind === 'festival' ? 'Day sheets' : 'Bookings'} text="Booking records, devotee details, dates, amounts and status."/></Page>
+  const { listing, kind, base } = useVendor()
+  return <Page><VendorBookingReport listing={listing} base={base} title={kind === 'festival' ? 'Day sheets' : 'Bookings'} text="Booking records, devotee details, dates, amounts and status."/></Page>
 }
 export function VendorDonations() {
   const { listing, manage } = useVendor()
@@ -150,11 +151,14 @@ export function VendorData() {
 }
 
 export function VendorSettings() {
-  const { listing, manage } = useVendor(), { data, loading, error } = useVendorQuery(`vendor/listings/${listing.uuid}/settings`)
+  const { listing, manage, base } = useVendor(), { data, loading, error, reload } = useVendorQuery(`vendor/listings/${listing.uuid}/settings`)
+  const payment = data && <section className="rounded-2xl border border-brown-100 bg-white p-5"><h2 className="mb-3 text-lg font-semibold">Payment collection</h2><StaffDetails values={[['Collection', data.payment.collection === 'temple_gateway' ? 'Your own gateway (direct settlement)' : 'TempleAddress Razorpay · daily NEFT payout'], ['Provider', titleCase(data.payment.provider)], ['Merchant key', data.payment.merchant_key_id || '—']]}/><p className="mt-3 text-xs text-brown-500">{data.payment.note} Contact support to switch to your own Razorpay account.</p></section>
+  const team = data && <section className="rounded-2xl border border-brown-100 bg-white p-5"><h2 className="mb-3 text-lg font-semibold">Team</h2><ul className="space-y-2 text-sm">{data.team.map((row, index) => <li key={index} className="flex justify-between rounded-xl bg-brown-50 px-3 py-2"><span>{row.name}</span><StaffStatus value={row.role}/></li>)}</ul></section>
+  const subscription = data && <section className="rounded-2xl border border-brown-100 bg-white p-5"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Subscription</h2><Link className="btn-p !py-2" href={`/sponsor?listing=${listing.uuid}`}>Buy / Renew TempleAddress Plan</Link></div>{data.subscriptions.length ? <Table head={['Plan', 'From', 'Until', 'Status']}>{data.subscriptions.map((row, index) => <tr key={index}><td className="td">{row.plan}</td><td className="td">{staffDate(row.starts_at, false)}</td><td className="td">{staffDate(row.ends_at, false)}</td><td className="td"><StaffStatus value={row.status}/></td></tr>)}</Table> : <p className="text-sm text-brown-500">No active plan. The free listing stays live; a plan adds the temple website, WhatsApp bookings and paperless receipts.</p>}</section>
+  if (listing.listing_type === 'festival') return <Page><Heading title="Settings" text="Listing, committee, payments and documents."/><StaffNotice error={error}/>{loading && <p role="status">Loading…</p>}
+    {data && <FestivalSettings listing={listing} manage={manage} data={data} base={base} reload={reload} payment={payment} subscription={subscription}/>}</Page>
   return <Page><Heading title="Settings" text="Payment setup, team and subscription."/><StaffNotice error={error}/>{loading && <p role="status">Loading…</p>}
-    {data && <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-2xl border border-brown-100 bg-white p-5"><h2 className="mb-3 text-lg font-semibold">Payment collection</h2><StaffDetails values={[['Collection', data.payment.collection === 'temple_gateway' ? 'Your own gateway (direct settlement)' : 'TempleAddress Razorpay · daily NEFT payout'], ['Provider', titleCase(data.payment.provider)], ['Merchant key', data.payment.merchant_key_id || '—']]}/><p className="mt-3 text-xs text-brown-500">{data.payment.note} Contact support to switch to your own Razorpay account.</p></section>
-      <section className="rounded-2xl border border-brown-100 bg-white p-5"><h2 className="mb-3 text-lg font-semibold">Team</h2><ul className="space-y-2 text-sm">{data.team.map((row, index) => <li key={index} className="flex justify-between rounded-xl bg-brown-50 px-3 py-2"><span>{row.name}</span><StaffStatus value={row.role}/></li>)}</ul></section>
-      <section className="rounded-2xl border border-brown-100 bg-white p-5 lg:col-span-2"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Subscription</h2><Link className="btn-p !py-2" href={`/sponsor?listing=${listing.uuid}`}>Buy / Renew TempleAddress Plan</Link></div>{data.subscriptions.length ? <Table head={['Plan', 'From', 'Until', 'Status']}>{data.subscriptions.map((row, index) => <tr key={index}><td className="td">{row.plan}</td><td className="td">{staffDate(row.starts_at, false)}</td><td className="td">{staffDate(row.ends_at, false)}</td><td className="td"><StaffStatus value={row.status}/></td></tr>)}</Table> : <p className="text-sm text-brown-500">No active plan. The free listing stays live; a plan adds the temple website, WhatsApp bookings and paperless receipts.</p>}</section></div>}{manage && <ReceiptBrandingSettings key={listing.uuid} listing={listing}/>}<VendorFinancialProfile listing={listing} manage={manage}/></Page>
+    {data && <div className="grid gap-5 lg:grid-cols-2">{payment}{team}<div className="lg:col-span-2">{subscription}</div></div>}{manage && <ReceiptBrandingSettings key={listing.uuid} listing={listing}/>}<VendorFinancialProfile listing={listing} manage={manage}/></Page>
 }
 
 export function VendorPoojas() {

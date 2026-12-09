@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { CalendarDays, HandCoins, LogOut, Package, ReceiptText, Wallet } from 'lucide-react'
+import { API_ORIGIN } from '@/lib/api'
 import { amountAfterHeadChange, clearCommitteeSession, clearFieldAttempt, committeeApi, fixedHeadAmount, headLabel, normalizeCommitteePhone, readCommitteeSession, rupees, saveCommitteeSession, submitField } from '@/lib/committee-api'
 
 const T = {
@@ -41,6 +42,7 @@ const T = {
   closeBook: ['ടോക്കൺ ബുക്ക് പൂർത്തിയായി', 'Token book finished'],
   pending: ['കൈവശമുള്ള പണം', 'Cash with you'],
   logout: ['ലോഗ്ഔട്ട്', 'Log out'],
+  confirmLogout: 'ലോഗ്ഔട്ട് ചെയ്യട്ടെ? · Log out of field collection?',
 }
 const L = ({ k, onDark = false }) => <span className="block leading-snug"><span className="block text-base font-semibold" lang="ml">{T[k][0]}</span><span lang="en" className={`block text-sm font-normal ${onDark ? 'text-white/90' : 'text-stone-600'}`}>{T[k][1]}</span></span>
 
@@ -67,7 +69,7 @@ function FieldSaveError({ error, scope, onAbandon }) {
   </div>
 }
 
-function Login({ onDone }) {
+function Login({ onDone, identity }) {
   const [mobile, setMobile] = useState('')
   const [challenge, setChallenge] = useState(null)
   const [otp, setOtp] = useState('')
@@ -107,6 +109,7 @@ function Login({ onDone }) {
     {!challenge ? <>
       <Field k="mobile"><input className={input} inputMode="tel" autoComplete="tel" value={mobile} onChange={e => setMobile(e.target.value)} placeholder="9876543210"/></Field>
       <button className={button} disabled={busy || !e164} onClick={requestCode}><L k="sendOtp" onDark/></button>
+      <CommitteeLogo identity={identity} className="mx-auto mt-6 max-h-56 w-auto max-w-full object-contain"/>
     </> : <>
       <p role="status" lang="en" className="text-sm text-stone-700">{challenge.debug_otp
         ? <>Local test OTP for {challenge.destination}: <strong>{challenge.debug_otp}</strong></>
@@ -120,6 +123,14 @@ function Login({ onDone }) {
     </>}
     {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p> : null}
   </div>
+}
+
+// The committee's receipt logo uploaded by the vendor; renders nothing when there is none or it fails to load.
+function CommitteeLogo({ identity, className }) {
+  const [failed, setFailed] = useState(false)
+  if (!identity?.logo_id || failed) return null
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={`${API_ORIGIN}/receipt-logos/${identity.logo_id}`} alt={identity.name_en || 'Committee logo'} className={className} onError={() => setFailed(true)}/>
 }
 
 const MODES = [
@@ -379,6 +390,7 @@ export default function CommitteeField() {
   const [context, setContext] = useState(null)
   const [tab, setTab] = useState('collect')
   const [error, setError] = useState('')
+  const [identity, setIdentity] = useState(null)
 
   useEffect(() => {
     setSession(readCommitteeSession())
@@ -409,6 +421,12 @@ export default function CommitteeField() {
     })
     return () => { active = false }
   }, [session])
+  useEffect(() => {
+    if (!bookUuid) return
+    let active = true
+    committeeApi(`public/books/${bookUuid}/identity`, { session: null }).then(data => { if (active) setIdentity(data) }, () => {})
+    return () => { active = false }
+  }, [bookUuid])
   const books = useMemo(() => (committees || []).flatMap(row => row.books.filter(book => book.status === 'open')), [committees])
   const canLoadBook = Boolean(session?.token && books.some(book => book.uuid === bookUuid))
   const loadContext = useCallback(() => {
@@ -427,6 +445,7 @@ export default function CommitteeField() {
   const current = canLoadBook && context?.bookUuid === bookUuid ? context.data : null
 
   const logout = async () => {
+    if (!window.confirm(T.confirmLogout)) return
     try { await committeeApi('auth/logout', { method: 'POST' }) } catch { /* the local session is cleared anyway */ }
     clearCommitteeSession()
     setSession(null); setCommittees(null); setContext(null); setBookUuid('')
@@ -434,11 +453,14 @@ export default function CommitteeField() {
 
   return <main className="mx-auto min-h-screen max-w-md bg-stone-100 px-4 pb-28 pt-4 text-stone-900" lang="ml">
     <header className="-mx-4 -mt-4 mb-4 flex items-center justify-between gap-3 bg-orange-700 px-4 py-3 text-white">
-      <div className="min-w-0"><h1 className="truncate text-lg font-bold">{session?.committee?.name_ml || session?.committee?.name_en || T.title[0]}</h1><p className="truncate text-sm text-white/90">{T.title[0]} · {T.title[1]}</p></div>
-      {session ? <button onClick={logout} aria-label="Log out" className="flex shrink-0 flex-col items-center rounded-lg px-2 py-1 text-xs"><LogOut size={22} aria-hidden="true"/><span lang="ml">{T.logout[0]}</span></button> : null}
+      <div className="flex min-w-0 items-center gap-3">
+        {session && identity?.logo_id ? <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full bg-white"><CommitteeLogo identity={identity} className="h-10 w-10 object-contain"/></span> : null}
+        <div className="min-w-0"><h1 className="truncate text-lg font-bold">{session?.committee?.name_ml || session?.committee?.name_en || T.title[0]}</h1><p className="truncate text-sm text-white/90">{T.title[0]} · {T.title[1]}</p></div>
+      </div>
+      {session ? <button type="button" onClick={logout} className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg border-2 border-white px-3 py-1.5 text-sm font-semibold active:bg-orange-800"><LogOut size={18} aria-hidden="true"/><span><span lang="ml" className="block leading-tight">{T.logout[0]}</span><span lang="en" className="block text-xs font-normal leading-tight">{T.logout[1]}</span></span></button> : null}
     </header>
     {error ? <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-red-800">{error}</p> : null}
-    {!session?.token ? <Login onDone={() => { setError(''); setSession(readCommitteeSession()) }}/> : <>
+    {!session?.token ? <Login identity={identity} onDone={() => { setError(''); setSession(readCommitteeSession()) }}/> : <>
       {books.length > 1 ? <Field k="book"><select className={`${input} mb-3`} value={bookUuid} onChange={e => setBookUuid(e.target.value)}>
         <option value="">—</option>{books.map(book => <option key={book.uuid} value={book.uuid}>{book.name_ml || book.name}</option>)}</select></Field> : null}
       {current ? <>

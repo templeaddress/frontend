@@ -7,6 +7,12 @@ import { StaffEmpty, StaffModal, StaffNotice, StaffStatus, money, titleCase } fr
 import { useVendorAction, useVendorQuery, VendorHeading, VendorLoad, VendorTable } from './VendorUI'
 import { indiaDate } from '@/lib/booking-dates'
 
+function Switch({ checked, onChange, disabled, label }) {
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={onChange}
+    className={`relative h-7 w-12 rounded-full transition-colors disabled:opacity-40 ${checked ? 'bg-emerald-500' : 'bg-stone-300'}`}>
+    <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${checked ? 'left-[1.4rem]' : 'left-0.5'}`}/></button>
+}
+
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 export default function VendorCatalogue({ listing, kind, defaultDailyCapacity = 20 }) {
@@ -14,6 +20,8 @@ export default function VendorCatalogue({ listing, kind, defaultDailyCapacity = 
   const [editing, setEditing] = useState(null), [blocked, setBlocked] = useState([]), [masters, setMasters] = useState({})
   const pooja = kind === 'poojas', service = kind === 'service-offerings', label = pooja ? 'pooja' : service ? 'service' : 'donation purpose'
   const id = row => row.uuid || row.id
+  const festival = pooja && listing.listing_type === 'festival'
+  const toggle = (row, field) => action.run(() => clientApi(`${root}/${row.uuid}`, { method: 'PATCH', body: { [field]: !row[field] } }), 'Saved.', state.reload)
   async function open(row) {
     await action.run(async () => {
       const data = row ? await clientApi(`${root}/${id(row)}`) : { is_active: true, booking_mode: 'online', price: '', daily_capacity: defaultDailyCapacity, lead_time_hours: 8, required_devotee_fields: ['name', 'star'], weekday_mask: [] }
@@ -44,9 +52,25 @@ export default function VendorCatalogue({ listing, kind, defaultDailyCapacity = 
   async function changeBlocked(work) {
     await action.run(async () => { await work(); setBlocked(await clientApi(`${root}/${id(editing)}/blocked-dates`)) }, 'Blocked dates updated.')
   }
-  return <><VendorHeading title={service ? 'Services' : pooja ? listing.listing_type === 'festival' ? 'Festival offerings' : 'Poojas & prices' : 'Donation purposes'} text={service ? 'Indicative charges and duration. Customers pay the provider directly.' : 'Manage the catalogue used for new bookings. Existing records retain their snapshots.'} action={<button className="btn-p" disabled={action.busy} onClick={() => open(null)}>Add {label}</button>}/>{pooja && <PoojaImport key={listing.uuid} listing={listing} reload={state.reload}/>}<VendorLoad state={state}/><StaffNotice error={action.error}/><StaffNotice>{action.notice}</StaffNotice>
-    <VendorTable head={['Code / ID', 'Name', service ? 'Charge' : 'Amount', service ? 'Duration' : 'Booking', 'Status', '']}>
-      {state.data?.map(row => <tr key={id(row)}><td className="td text-xs">{row.code || row.id}</td><td className="td font-semibold">{row.name_en}<small className="block font-normal text-brown-500">{row.name_ml}</small></td><td className="td">{service ? row.indicative_price_text || (row.indicative_price_amount != null ? money(row.indicative_price_amount) : 'Contact provider') : money(pooja ? row.price : row.suggested_amount)}</td><td className="td">{service ? row.duration_text : pooja ? `${titleCase(row.booking_mode)}${row.is_live ? ' · Live' : ''}` : 'Donation'}</td><td className="td"><StaffStatus value={row.is_active ? 'active' : 'disabled'}/></td><td className="td"><button className="btn-g !py-1.5" disabled={action.busy} onClick={() => open(row)}>Edit</button></td></tr>)}{!state.data?.length && <StaffEmpty columns={6} loading={state.loading}/>}</VendorTable>
+  return <>{festival ? <><VendorHeading title="Offerings" text="Bookable offerings & sponsorships — the same pooja-item details as a temple, with a per-festival-day limit" action={<button className="btn-p" disabled={action.busy} onClick={() => open(null)}>+ Add offering</button>}/>
+    <p className="mb-4 rounded-xl bg-amber-50 p-3 text-sm">Each offering’s daily limit applies <strong>per festival day</strong>, not per calendar year. Devotees on the public page book against a specific festival date.</p></> : <VendorHeading title={service ? 'Services' : pooja ? listing.listing_type === 'festival' ? 'Festival offerings' : 'Poojas & prices' : 'Donation purposes'} text={service ? 'Indicative charges and duration. Customers pay the provider directly.' : 'Manage the catalogue used for new bookings. Existing records retain their snapshots.'} action={<button className="btn-p" disabled={action.busy} onClick={() => open(null)}>Add {label}</button>}/>}{pooja && <PoojaImport key={listing.uuid} listing={listing} reload={state.reload}/>}<VendorLoad state={state}/><StaffNotice error={action.error}/><StaffNotice>{action.notice}</StaffNotice>
+{festival ? <><div className="overflow-x-auto rounded-2xl border border-brown-100 bg-white"><table className="w-full min-w-[56rem] text-left text-sm">
+      <thead className="bg-brown-50"><tr>{['Code', 'Offering', 'Category', 'Price ₹', 'Limit / day', 'Sold', 'Live', 'Bookable', ''].map(label => <th key={label} className="p-3 font-medium text-brown-600" scope="col">{label}</th>)}</tr></thead>
+      <tbody>{state.data?.map(row => <tr key={id(row)} className="border-t border-brown-100">
+        <td className="p-3 text-xs text-brown-600">{row.code}</td>
+        <td className="p-3"><span className="font-semibold">{row.name_en}</span>{row.name_ml && <small className="block text-brown-500">{row.name_ml}</small>}</td>
+        <td className="p-3">{row.category__name_en ? <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900">{row.category__name_en}</span> : '—'}</td>
+        <td className="p-3 font-semibold tabular-nums">{money(row.price)}</td>
+        <td className="p-3 tabular-nums">{row.daily_capacity ? `${row.daily_capacity}/day` : '∞'}</td>
+        <td className="p-3 font-semibold tabular-nums">{row.sold || 0}</td>
+        <td className="p-3"><Switch label={`${row.name_en} live booking`} checked={Boolean(row.is_live)} disabled={action.busy || row.booking_mode !== 'online'} onChange={() => toggle(row, 'is_live')}/></td>
+        <td className="p-3"><Switch label={`${row.name_en} bookable`} checked={Boolean(row.is_active)} disabled={action.busy} onChange={() => toggle(row, 'is_active')}/></td>
+        <td className="p-3"><button className="btn-g !py-1.5" disabled={action.busy} onClick={() => open(row)}>Edit</button></td>
+      </tr>)}
+      {!state.data?.length && <StaffEmpty columns={9} loading={state.loading} text={state.error ? 'Offerings could not be loaded.' : 'No offerings yet.'}/>}</tbody>
+    </table></div>
+</> :     <VendorTable head={['Code / ID', 'Name', service ? 'Charge' : 'Amount', service ? 'Duration' : 'Booking', 'Status', '']}>
+      {state.data?.map(row => <tr key={id(row)}><td className="td text-xs">{row.code || row.id}</td><td className="td font-semibold">{row.name_en}<small className="block font-normal text-brown-500">{row.name_ml}</small></td><td className="td">{service ? row.indicative_price_text || (row.indicative_price_amount != null ? money(row.indicative_price_amount) : 'Contact provider') : money(pooja ? row.price : row.suggested_amount)}</td><td className="td">{service ? row.duration_text : pooja ? `${titleCase(row.booking_mode)}${row.is_live ? ' · Live' : ''}` : 'Donation'}</td><td className="td"><StaffStatus value={row.is_active ? 'active' : 'disabled'}/></td><td className="td"><button className="btn-g !py-1.5" disabled={action.busy} onClick={() => open(row)}>Edit</button></td></tr>)}{!state.data?.length && <StaffEmpty columns={6} loading={state.loading}/>}</VendorTable>}
     {editing && <StaffModal wide title={`${id(editing) ? 'Edit' : 'Add'} ${label}`} onClose={() => { if (!action.busy) setEditing(null) }}><form className="grid grid-cols-1 gap-4 sm:grid-cols-2" onSubmit={save}>
       {pooja && <Field label={id(editing) ? 'Code (fixed)' : 'Code (optional; generated if blank)'}><Input name="code" defaultValue={editing.code} readOnly={Boolean(id(editing))} maxLength={30}/></Field>}
       <Field label="English name"><Input name="name_en" required maxLength={200} defaultValue={editing.name_en}/></Field><Field label="Malayalam name"><Input name="name_ml" maxLength={200} defaultValue={editing.name_ml}/></Field>
