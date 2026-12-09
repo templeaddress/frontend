@@ -3,6 +3,7 @@
 // Festival committee field app: Malayalam-first, large touch targets, one-handed use, safe retries on weak networks.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
+import { CalendarDays, HandCoins, LogOut, Package, ReceiptText, Wallet } from 'lucide-react'
 import { amountAfterHeadChange, clearCommitteeSession, clearFieldAttempt, committeeApi, fixedHeadAmount, headLabel, normalizeCommitteePhone, readCommitteeSession, rupees, saveCommitteeSession, submitField } from '@/lib/committee-api'
 
 const T = {
@@ -41,11 +42,11 @@ const T = {
   pending: ['കൈവശമുള്ള പണം', 'Cash with you'],
   logout: ['ലോഗ്ഔട്ട്', 'Log out'],
 }
-const L = ({ k, onDark = false }) => <span className="block leading-snug"><span className="text-sm font-medium" lang="ml">{T[k][0]}</span> <span lang="en" className={`text-xs font-normal ${onDark ? 'text-white/80' : 'text-stone-500'}`}>· {T[k][1]}</span></span>
+const L = ({ k, onDark = false }) => <span className="block leading-snug"><span className="block text-base font-semibold" lang="ml">{T[k][0]}</span><span lang="en" className={`block text-sm font-normal ${onDark ? 'text-white/90' : 'text-stone-600'}`}>{T[k][1]}</span></span>
 
-const input = 'mt-1.5 w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base text-stone-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20'
-const button = 'w-full rounded-lg bg-orange-700 px-4 py-3 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-800 disabled:bg-stone-400'
-const card = 'space-y-4 rounded-xl border border-stone-200 bg-white p-4'
+const input = 'mt-2 h-14 w-full rounded-xl border-2 border-stone-300 bg-white px-4 text-lg text-stone-900 focus:border-orange-600 focus:outline-none focus:ring-4 focus:ring-orange-600/20'
+const button = 'flex min-h-14 w-full items-center justify-center rounded-xl bg-orange-700 px-4 py-3 text-lg font-semibold shadow-sm active:bg-orange-800 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-800 disabled:bg-stone-400'
+const card = 'space-y-5 rounded-2xl bg-white p-4 shadow-sm'
 
 function Field({ k, children }) {
   return <label className="block text-stone-800"><L k={k}/>{children}</label>
@@ -234,11 +235,11 @@ function CollectionForm({ context, bookUuid, onSaved }) {
       <span className="text-xs text-stone-600">രസീത് WhatsApp / SMS ആയി അയയ്ക്കും · Receipt is sent by WhatsApp or SMS</span></Field>
     <fieldset><legend><L k="mode"/></legend>
       <div className="mt-1.5 grid grid-cols-2 gap-2">{MODES.map(row => <button type="button" key={row.value} aria-pressed={mode === row.value} onClick={() => set('payment_mode', row.value)}
-        className={`rounded-lg border px-2 py-2 text-sm font-medium ${mode === row.value ? 'border-orange-700 bg-orange-700 text-white' : 'border-stone-300 bg-white text-stone-800'}`}>
+        className={`rounded-xl border-2 px-2 py-3 text-base font-medium ${mode === row.value ? 'border-orange-700 bg-orange-700 text-white' : 'border-stone-300 bg-white text-stone-800'}`}>
         <span className="block" lang="ml">{row.label[0]}</span><span className="block text-xs font-normal opacity-80">{row.label[1]}</span></button>)}</div>
     </fieldset>
     {mode === 'bank' ? <>
-      <div className="grid grid-cols-3 gap-2">{BANK_KINDS.map(([value, label]) => <label key={value} className={`rounded-lg border p-2 text-center text-sm ${form.bank_kind === value ? 'border-orange-700 bg-orange-50 font-semibold' : 'border-stone-300 bg-white'}`}>
+      <div className="grid grid-cols-3 gap-2">{BANK_KINDS.map(([value, label]) => <label key={value} className={`rounded-xl border-2 p-3 text-center text-base ${form.bank_kind === value ? 'border-orange-700 bg-orange-50 font-semibold' : 'border-stone-300 bg-white'}`}>
         <input type="radio" className="sr-only" name="bank_kind" value={value} checked={form.bank_kind === value} onChange={() => set('bank_kind', value)}/>{label}</label>)}</div>
       <label className="block"><span className="block text-base font-semibold">റഫറൻസ് നമ്പർ · Reference no.</span><span className="block text-xs text-stone-500">UPI ref / UTR / cheque no.</span>
         <input className={input} required={!isUpi} value={form.reference} onChange={e => set('reference', e.target.value)}/>
@@ -256,7 +257,7 @@ function CollectionForm({ context, bookUuid, onSaved }) {
     </> : null}
     {mode === 'online' ? <p className="text-sm text-stone-600">Save to show a payment QR. The receipt is confirmed automatically when the payment arrives.</p> : null}
     {mode === 'later' ? <p className="text-sm text-stone-600">A proforma invoice with a pay link is sent to the donor.</p> : null}
-    <button className={button} disabled={state.busy || (context.token_books.length > 0 && !form.receipt_no)}><L k="save" onDark/></button>
+    <button className={button} disabled={state.busy || (context.token_books.length > 0 && !form.receipt_no)}><span className="text-center"><L k="save" onDark/></span></button>
     {state.result ? <ReceiptResult key={state.result.invoice_uuid} result={state.result} bookUuid={bookUuid} onPaid={onSaved}/> : null}
     <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
   </form>
@@ -305,7 +306,7 @@ function HandoverForm({ context, bookUuid, onSaved }) {
     <Field k="bank"><input className={input} inputMode="decimal" value={form.bank_amount} onChange={e => set('bank_amount', e.target.value)}/></Field>
     {Number(form.bank_amount) > 0 ? <Field k="bankRef"><input className={input} value={form.bank_reference} onChange={e => set('bank_reference', e.target.value)} required/></Field> : null}
     <label className="flex items-center gap-3 rounded-xl border border-stone-300 p-3"><input type="checkbox" className="h-6 w-6" checked={form.close_token_book} onChange={e => set('close_token_book', e.target.checked)}/><L k="closeBook"/></label>
-    <button className={button} disabled={state.busy}><L k="save" onDark/></button>
+    <button className={button} disabled={state.busy}><span className="text-center"><L k="save" onDark/></span></button>
     {state.done ? <p className="rounded-lg bg-amber-50 p-3" role="status">{state.done}</p> : null}
     <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
   </form>
@@ -360,7 +361,7 @@ function FieldExtra({ mode, bookUuid, context }) {
     {!materials && item?.price == null && selected && <Field k="amount"><input className={input} name="amount" inputMode="decimal" required/></Field>}
     <Field k={materials ? 'donor' : 'sponsor'}><input className={input} name={materials ? 'donor_name' : 'sponsor_name'} required={!materials}/></Field>
     <Field k="phone"><input className={input} name={materials ? 'donor_phone' : 'sponsor_phone'} inputMode="tel"/></Field>
-    <button className={button} disabled={state.busy || !selected}><L k="save" onDark/></button>
+    <button className={button} disabled={state.busy || !selected}><span className="text-center"><L k="save" onDark/></span></button>
     {state.done && <p role="status">{T.saved[0]} · {state.done}</p>}
     {state.link && <a className="underline" href={state.link}>പേയ്മെന്റ് ലിങ്ക് · Payment link</a>}
     <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
@@ -368,6 +369,8 @@ function FieldExtra({ mode, bookUuid, context }) {
 }
 
 const TABS = ['collect', 'handover', 'mine', 'sponsorship', 'materials']
+const TAB_ICONS = { collect: ReceiptText, handover: HandCoins, mine: Wallet, sponsorship: CalendarDays, materials: Package }
+const TAB_SHORT = { collect: 'സംഭാവന', handover: 'ഏൽപ്പിക്കൽ', mine: 'എന്റെ കണക്ക്', sponsorship: 'പരിപാടി', materials: 'സാധനങ്ങൾ' }
 
 export default function CommitteeField() {
   const [session, setSession] = useState(null)
@@ -429,29 +432,37 @@ export default function CommitteeField() {
     setSession(null); setCommittees(null); setContext(null); setBookUuid('')
   }
 
-  return <main className="mx-auto min-h-screen max-w-md bg-stone-50 px-4 pb-16 pt-4" lang="ml">
-    <header className="mb-4 flex items-center justify-between gap-3">
-      <div className="min-w-0"><h1 className="truncate text-lg font-semibold text-stone-900">{T.title[0]}</h1><p className="truncate text-sm text-stone-500">{session?.committee?.name_ml || session?.committee?.name_en || T.title[1]}</p></div>
-      {session ? <button onClick={logout} className="shrink-0 rounded-lg px-3 py-2 text-sm text-stone-600 hover:bg-stone-100" lang="ml">{T.logout[0]}</button> : null}
+  return <main className="mx-auto min-h-screen max-w-md bg-stone-100 px-4 pb-28 pt-4 text-stone-900" lang="ml">
+    <header className="-mx-4 -mt-4 mb-4 flex items-center justify-between gap-3 bg-orange-700 px-4 py-3 text-white">
+      <div className="min-w-0"><h1 className="truncate text-lg font-bold">{session?.committee?.name_ml || session?.committee?.name_en || T.title[0]}</h1><p className="truncate text-sm text-white/90">{T.title[0]} · {T.title[1]}</p></div>
+      {session ? <button onClick={logout} aria-label="Log out" className="flex shrink-0 flex-col items-center rounded-lg px-2 py-1 text-xs"><LogOut size={22} aria-hidden="true"/><span lang="ml">{T.logout[0]}</span></button> : null}
     </header>
     {error ? <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-red-800">{error}</p> : null}
     {!session?.token ? <Login onDone={() => { setError(''); setSession(readCommitteeSession()) }}/> : <>
       {books.length > 1 ? <Field k="book"><select className={`${input} mb-3`} value={bookUuid} onChange={e => setBookUuid(e.target.value)}>
         <option value="">—</option>{books.map(book => <option key={book.uuid} value={book.uuid}>{book.name_ml || book.name}</option>)}</select></Field> : null}
       {current ? <>
-        <nav className="-mx-4 mb-4 flex gap-1 overflow-x-auto border-b border-stone-200 px-4" aria-label="Field forms">
-          {TABS.map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)} className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium ${tab === name ? 'border-orange-700 text-orange-800' : 'border-transparent text-stone-600'}`}>{T[name][0]}</button>)}
-        </nav>
+        <h2 className="mb-3 text-xl font-bold text-stone-900" lang="ml">{T[tab][0]} <span lang="en" className="block text-sm font-normal text-stone-600">{T[tab][1]}</span></h2>
         {tab === 'collect' && current.token_books.length === 0 && <p lang="en" role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">No issued token book is available. Ask the committee admin or treasurer to issue one for numbered field receipts.</p>}
         {tab === 'collect' ? <CollectionForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
         {tab === 'handover' ? <HandoverForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
         {['materials', 'sponsorship'].includes(tab) && <FieldExtra key={`${bookUuid}:${tab}`} mode={tab} context={current} bookUuid={bookUuid}/>}
-        {tab === 'mine' ? <section className="space-y-2 rounded-xl border border-stone-200 bg-white p-4">
+        {tab === 'mine' ? <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
           <L k="pending"/>
-          <p className="text-3xl font-semibold">{rupees(current.cash?.pending)}</p>
-          <p className="text-sm text-stone-600">Collected {rupees(current.cash?.collected)} · Remitted {rupees(current.cash?.remitted)} · Awaiting {rupees(current.cash?.awaiting_confirmation)}</p>
+          <p className="text-5xl font-bold text-orange-800">{rupees(current.cash?.pending)}</p>
+          <dl className="divide-y divide-stone-200 text-base">
+            {[['പിരിച്ചത്', 'Collected', current.cash?.collected], ['ഏൽപ്പിച്ചത്', 'Handed over', current.cash?.remitted], ['സ്ഥിരീകരണം കാത്തിരിക്കുന്നു', 'Awaiting confirmation', current.cash?.awaiting_confirmation]].map(([ml, en, value]) =>
+              <div key={en} className="flex items-center justify-between gap-3 py-3"><dt><span lang="ml" className="block font-semibold">{ml}</span><span lang="en" className="text-sm text-stone-600">{en}</span></dt><dd className="text-lg font-semibold tabular-nums">{rupees(value)}</dd></div>)}
+          </dl>
           {current.cash?.days_held ? <p className={`text-sm ${current.cash.days_held > 5 ? 'font-semibold text-red-700' : 'text-stone-600'}`}>{current.cash.days_held} days since the oldest unremitted collection</p> : null}
         </section> : null}
+        <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)]" aria-label="Field forms">
+          <div className="mx-auto grid max-w-md grid-cols-5">
+            {TABS.map(name => { const Icon = TAB_ICONS[name]; return <button key={name} aria-pressed={tab === name} aria-label={T[name][1]} onClick={() => setTab(name)}
+              className={`flex min-h-16 flex-col items-center justify-center gap-0.5 px-1 py-2 text-xs font-semibold ${tab === name ? 'text-orange-800' : 'text-stone-600'}`}>
+              <span className={`rounded-full px-4 py-1 ${tab === name ? 'bg-orange-100' : ''}`}><Icon size={24} aria-hidden="true"/></span><span lang="ml" className="leading-tight">{TAB_SHORT[name]}</span></button> })}
+          </div>
+        </nav>
       </> : !error && (canLoadBook || committees === null ? <p role="status">Loading…</p>
         : books.length === 0 ? <p role="status" lang="en">No open event book is available. Ask the committee admin or treasurer to set one up.</p> : null)}
     </>}
