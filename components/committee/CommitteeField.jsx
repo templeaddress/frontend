@@ -41,13 +41,14 @@ const T = {
   pending: ['കൈവശമുള്ള പണം', 'Cash with you'],
   logout: ['ലോഗ്ഔട്ട്', 'Log out'],
 }
-const L = ({ k, onDark = false }) => <span><span className="block text-base font-semibold" lang="ml">{T[k][0]}</span><span lang="en" className={`block text-xs ${onDark ? 'text-white' : 'text-stone-700'}`}>{T[k][1]}</span></span>
+const L = ({ k, onDark = false }) => <span className="block leading-snug"><span className="text-sm font-medium" lang="ml">{T[k][0]}</span> <span lang="en" className={`text-xs font-normal ${onDark ? 'text-white/80' : 'text-stone-500'}`}>· {T[k][1]}</span></span>
 
-const input = 'mt-1 w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-lg focus:border-orange-600 focus:outline-none'
-const button = 'w-full rounded-xl bg-orange-700 px-4 py-4 text-lg font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-800 disabled:bg-stone-600'
+const input = 'mt-1.5 w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-base text-stone-900 focus:border-orange-600 focus:outline-none focus:ring-2 focus:ring-orange-600/20'
+const button = 'w-full rounded-lg bg-orange-700 px-4 py-3 text-base font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-800 disabled:bg-stone-400'
+const card = 'space-y-4 rounded-xl border border-stone-200 bg-white p-4'
 
 function Field({ k, children }) {
-  return <label className="block"><L k={k}/>{children}</label>
+  return <label className="block text-stone-800"><L k={k}/>{children}</label>
 }
 
 function fieldScope(context, bookUuid, operation) {
@@ -216,7 +217,7 @@ function CollectionForm({ context, bookUuid, onSaved }) {
   const upiUrl = isUpi && context.direct_upi_id && /^\d{1,12}(?:\.\d{1,2})?$/.test(upiAmount) && Number(upiAmount) > 0
     ? `upi://pay?${new URLSearchParams({ pa: context.direct_upi_id, pn: context.committee.name_en, am: Number(upiAmount).toFixed(2), cu: 'INR' })}`
     : ''
-  return <form onSubmit={submit} className="space-y-4">
+  return <form onSubmit={submit} className={card}>
     {context.token_books.length ? <Field k="tokenBook"><select className={input} value={form.token_book_code} onChange={e => set('token_book_code', e.target.value)}>
       <option value="" disabled>Select token book</option>{context.token_books.map(row => <option key={row.code} value={row.code}>{row.code} ({row.receipt_from}–{row.receipt_to}){row.next_receipt_no ? '' : ' · full'}</option>)}</select></Field> : null}
     <Field k="receipt">{context.token_books.length ? <select className={input} value={form.receipt_no} disabled={!form.receipt_no} required onChange={e => set('receipt_no', e.target.value)}>
@@ -232,12 +233,12 @@ function CollectionForm({ context, bookUuid, onSaved }) {
     <Field k="phone"><input className={input} inputMode="tel" required={mode === 'later'} value={form.donor_phone} onChange={e => set('donor_phone', e.target.value)}/>
       <span className="text-xs text-stone-600">രസീത് WhatsApp / SMS ആയി അയയ്ക്കും · Receipt is sent by WhatsApp or SMS</span></Field>
     <fieldset><legend><L k="mode"/></legend>
-      <div className="mt-1 grid grid-cols-2 gap-2">{MODES.map(row => <button type="button" key={row.value} aria-pressed={mode === row.value} onClick={() => set('payment_mode', row.value)}
-        className={`rounded-xl px-2 py-3 text-sm font-semibold ${mode === row.value ? 'bg-orange-700 text-white' : 'border border-stone-300 bg-white'}`}>
-        <span className="block" lang="ml">{row.label[0]}</span><span className="block text-xs font-normal">{row.label[1]}</span></button>)}</div>
+      <div className="mt-1.5 grid grid-cols-2 gap-2">{MODES.map(row => <button type="button" key={row.value} aria-pressed={mode === row.value} onClick={() => set('payment_mode', row.value)}
+        className={`rounded-lg border px-2 py-2 text-sm font-medium ${mode === row.value ? 'border-orange-700 bg-orange-700 text-white' : 'border-stone-300 bg-white text-stone-800'}`}>
+        <span className="block" lang="ml">{row.label[0]}</span><span className="block text-xs font-normal opacity-80">{row.label[1]}</span></button>)}</div>
     </fieldset>
     {mode === 'bank' ? <>
-      <div className="grid grid-cols-3 gap-2">{BANK_KINDS.map(([value, label]) => <label key={value} className={`rounded-xl border p-2 text-center text-sm ${form.bank_kind === value ? 'border-orange-700 bg-orange-50 font-semibold' : 'border-stone-300 bg-white'}`}>
+      <div className="grid grid-cols-3 gap-2">{BANK_KINDS.map(([value, label]) => <label key={value} className={`rounded-lg border p-2 text-center text-sm ${form.bank_kind === value ? 'border-orange-700 bg-orange-50 font-semibold' : 'border-stone-300 bg-white'}`}>
         <input type="radio" className="sr-only" name="bank_kind" value={value} checked={form.bank_kind === value} onChange={() => set('bank_kind', value)}/>{label}</label>)}</div>
       <label className="block"><span className="block text-base font-semibold">റഫറൻസ് നമ്പർ · Reference no.</span><span className="block text-xs text-stone-500">UPI ref / UTR / cheque no.</span>
         <input className={input} required={!isUpi} value={form.reference} onChange={e => set('reference', e.target.value)}/>
@@ -289,7 +290,7 @@ function HandoverForm({ context, bookUuid, onSaved }) {
       setState({ busy: false, error: error.message, done: '' })
     }
   }
-  return <form onSubmit={submit} className="space-y-4">
+  return <form onSubmit={submit} className={card}>
     {context.token_books.length ? <Field k="tokenBook"><select className={input} value={form.token_book_code} onChange={e => set('token_book_code', e.target.value)}>
       <option value="">—</option>{context.token_books.map(row => <option key={row.code} value={row.code}>{row.code}</option>)}</select></Field> : null}
     {handoverBook ? <p className="rounded-xl bg-stone-100 p-3 text-sm" role="note">
@@ -347,7 +348,7 @@ function FieldExtra({ mode, bookUuid, context }) {
       setState({ busy: false, error: error.message, done: '', link: '' })
     }
   }
-  return <form onSubmit={submit} className="space-y-4">
+  return <form onSubmit={submit} className={card}>
     <Field k={materials ? 'material' : 'item'}><select className={input} name="item_uuid" value={selected} onChange={event => select(event.target.value)} required>
       <option value="">—</option>{rows.map(row => <option key={row.uuid} value={row.uuid}>{row.name_ml || row.name_en}{materials ? ` (${row.unit})` : ''}</option>)}
     </select></Field>
@@ -428,26 +429,26 @@ export default function CommitteeField() {
     setSession(null); setCommittees(null); setContext(null); setBookUuid('')
   }
 
-  return <main className="mx-auto min-h-screen max-w-md bg-stone-50 px-4 pb-16 pt-6" lang="ml">
-    <header className="mb-6 flex items-start justify-between gap-3">
-      <div><h1 className="text-2xl font-bold text-stone-900">{T.title[0]}</h1><p className="text-sm text-stone-500">{session?.committee?.name_ml || session?.committee?.name_en || T.title[1]}</p></div>
-      {session ? <button onClick={logout} className="rounded-lg border border-stone-300 px-3 py-2 text-sm"><L k="logout"/></button> : null}
+  return <main className="mx-auto min-h-screen max-w-md bg-stone-50 px-4 pb-16 pt-4" lang="ml">
+    <header className="mb-4 flex items-center justify-between gap-3">
+      <div className="min-w-0"><h1 className="truncate text-lg font-semibold text-stone-900">{T.title[0]}</h1><p className="truncate text-sm text-stone-500">{session?.committee?.name_ml || session?.committee?.name_en || T.title[1]}</p></div>
+      {session ? <button onClick={logout} className="shrink-0 rounded-lg px-3 py-2 text-sm text-stone-600 hover:bg-stone-100" lang="ml">{T.logout[0]}</button> : null}
     </header>
     {error ? <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-red-800">{error}</p> : null}
     {!session?.token ? <Login onDone={() => { setError(''); setSession(readCommitteeSession()) }}/> : <>
-      {books.length > 1 ? <Field k="book"><select className={`${input} mb-4`} value={bookUuid} onChange={e => setBookUuid(e.target.value)}>
+      {books.length > 1 ? <Field k="book"><select className={`${input} mb-3`} value={bookUuid} onChange={e => setBookUuid(e.target.value)}>
         <option value="">—</option>{books.map(book => <option key={book.uuid} value={book.uuid}>{book.name_ml || book.name}</option>)}</select></Field> : null}
       {current ? <>
-        <nav className="mb-5 grid grid-cols-3 gap-2" aria-label="Field forms">
-          {TABS.map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)} className={`rounded-xl px-2 py-3 text-sm font-semibold ${tab === name ? 'bg-orange-700 text-white' : 'border border-stone-300 bg-white'}`}>{T[name][0]}</button>)}
+        <nav className="-mx-4 mb-4 flex gap-1 overflow-x-auto border-b border-stone-200 px-4" aria-label="Field forms">
+          {TABS.map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)} className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium ${tab === name ? 'border-orange-700 text-orange-800' : 'border-transparent text-stone-600'}`}>{T[name][0]}</button>)}
         </nav>
         {tab === 'collect' && current.token_books.length === 0 && <p lang="en" role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">No issued token book is available. Ask the committee admin or treasurer to issue one for numbered field receipts.</p>}
         {tab === 'collect' ? <CollectionForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
         {tab === 'handover' ? <HandoverForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
         {['materials', 'sponsorship'].includes(tab) && <FieldExtra key={`${bookUuid}:${tab}`} mode={tab} context={current} bookUuid={bookUuid}/>}
-        {tab === 'mine' ? <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
+        {tab === 'mine' ? <section className="space-y-2 rounded-xl border border-stone-200 bg-white p-4">
           <L k="pending"/>
-          <p className="text-4xl font-bold">{rupees(current.cash?.pending)}</p>
+          <p className="text-3xl font-semibold">{rupees(current.cash?.pending)}</p>
           <p className="text-sm text-stone-600">Collected {rupees(current.cash?.collected)} · Remitted {rupees(current.cash?.remitted)} · Awaiting {rupees(current.cash?.awaiting_confirmation)}</p>
           {current.cash?.days_held ? <p className={`text-sm ${current.cash.days_held > 5 ? 'font-semibold text-red-700' : 'text-stone-600'}`}>{current.cash.days_held} days since the oldest unremitted collection</p> : null}
         </section> : null}

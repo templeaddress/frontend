@@ -267,6 +267,12 @@ function Reports({ base, book }) {
       {data.total_due != null && <p>Total due: <strong>{money(data.total_due)}</strong></p>}
       {data.accounts?.map(account => <p key={account.code}>{account.name}: <strong>{money(account.closing)}</strong></p>)}
     </div>}
+    {report === 'reports/day-book' && Array.isArray(data) && data.length > 0 && <div className="mt-3 overflow-x-auto rounded-xl bg-stone-50 p-3 text-sm">
+      <table className="w-full text-left"><thead><tr><th className="p-1"></th>{['Cash', 'Bank', 'CA', 'Online'].map(label => <th key={label} className="p-1 text-right">{label}</th>)}</tr></thead>
+        <tbody>{['income', 'expense'].map(kind => <tr key={kind}><th scope="row" className="p-1 capitalize">{kind}</th>
+          {['cash', 'bank', 'ca', 'other'].map(account => <td key={account} className="p-1 text-right tabular-nums">{money(data.reduce((sum, row) => sum + Number(row[kind][account]), 0))}</td>)}</tr>)}</tbody></table>
+      <p className="mt-1 text-xs text-stone-600">Online = money held by TempleAddress from online bookings and donations.</p>
+    </div>}
     <div className="mt-3 flex flex-wrap gap-3">
       <button className="btn-p" disabled={Boolean(invalidRange)} onClick={() => download('xlsx')}>Download Excel</button>
       <button className="btn-g" disabled={Boolean(invalidRange)} onClick={() => download('pdf')}>Download PDF (Malayalam)</button>
