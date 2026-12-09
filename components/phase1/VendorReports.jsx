@@ -39,9 +39,51 @@ function Filters({ report, statuses, search = false, types = false }) {
   </div></VendorCard>
 }
 
-export function VendorBookingReport({ listing, type = '', title, text }) {
+export function VendorBookingReport({ listing, type = '', title, text, base = '' }) {
   const report = useReport(`vendor/listings/${listing.uuid}/bookings`, type ? { type } : {}), { state } = report, action = useVendorAction(), [selected, setSelected] = useState(null)
   function exportCsv() { const params = new URLSearchParams(report.params); params.set('export', 'csv'); params.delete('page'); action.run(() => staffDownload(`vendor/listings/${listing.uuid}/bookings?${params}`, `${listing.code}-${type || 'bookings'}.csv`)) }
+  const festival = listing.listing_type === 'festival' && !type
+  const stats = useVendorQuery(festival ? `vendor/listings/${listing.uuid}/programme-stats` : null, true)
+  const router = useRouter(), pathname = usePathname()
+  if (festival) {
+    const day = report.values.from && report.values.from === report.values.to ? report.values.from : ''
+    const days = (stats.data?.days || []).map(row => row.date)
+    const pick = value => router.replace(value ? `${pathname}?from=${value}&to=${value}` : pathname, { scroll: false })
+    const dayLabel = value => new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+    const rows = state.data?.results || []
+    return <>
+      <VendorHeading title="Day sheets" text="The list of names read at each ritual — the festival equivalent of a temple’s daily chart" action={<div className="flex flex-wrap gap-2">
+        <button className="btn-g" disabled={action.busy || state.loading || !!state.error} onClick={exportCsv}><Download size={15}/>Export CSV</button>
+        <Link className="btn-p" href={`${base}/charts`}>Daily charts</Link></div>}/>
+      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Festival days">
+        {days.map(value => <button key={value} type="button" aria-pressed={day === value} className={day === value ? 'btn-p' : 'btn-g'} onClick={() => pick(value)}>{dayLabel(value)}</button>)}
+        <button type="button" aria-pressed={!day} className={!day ? 'btn-p' : 'btn-g'} onClick={() => pick('')}>All bookings</button>
+        <label className="flex items-center gap-2 text-sm"><span className="sr-only">Pick a date</span><Input type="date" value={day} onChange={event => pick(event.target.value)}/></label>
+      </div>
+      <VendorLoad state={state}/><StaffNotice error={action.error}/>
+      <div className="mb-4 grid gap-4 sm:grid-cols-3">
+        <VendorCard><p className="text-3xl font-semibold">{state.data ? state.data.count : '—'}</p><p className="text-sm text-brown-600">{day ? 'bookings for this day' : 'bookings in total'}</p></VendorCard>
+        <VendorCard><p className="text-3xl font-semibold">{state.data ? money(state.data.amount_total) : '—'}</p><p className="text-sm text-brown-600">{day ? 'collected for this day' : 'collected in total'}</p></VendorCard>
+        <VendorCard><p className="text-lg font-semibold">Send to melshanthi</p><p className="text-sm text-brown-600">Prepare, print and send the day sheet from <Link className="underline" href={`${base}/charts`}>Daily charts</Link>.</p></VendorCard>
+      </div>
+      <VendorCard className="!p-0 overflow-x-auto">
+        <h2 className="p-5 pb-3 text-lg font-semibold">{day ? `${dayLabel(day)} · names to be read` : 'All bookings'}</h2>
+        <table className="w-full min-w-[44rem] text-left text-sm">
+          <thead className="bg-brown-50"><tr>{['#', 'Offering', 'Devotee', 'Nakshatra', 'Qty', '₹', 'Status', ''].map(label => <th key={label} className="p-3 font-medium text-brown-600" scope="col">{label}</th>)}</tr></thead>
+          <tbody>{rows.map((row, index) => <tr key={row.uuid} className="border-t border-brown-100">
+            <td className="p-3 text-brown-500">{(report.page - 1) * 25 + index + 1}</td>
+            <td className="p-3">{row.item_name}<small className="block text-brown-500">{row.booking_code}{!day && row.service_date ? ` · ${staffDate(row.service_date, false)}` : ''}</small></td>
+            <td className="p-3 font-semibold">{row.item_type === 'donation' ? row.contact_name : row.devotee_name}</td>
+            <td className="p-3">{row.star || '—'}</td><td className="p-3 tabular-nums">{row.quantity}</td><td className="p-3 tabular-nums">{money(row.amount)}</td>
+            <td className="p-3"><StaffStatus value={row.status}/></td>
+            <td className="p-3"><button className="btn-g !py-1.5" onClick={() => setSelected(row)}>View</button></td></tr>)}
+            {!rows.length && <StaffEmpty columns={8} loading={state.loading} text={state.error ? 'Records could not be loaded.' : 'No bookings for this selection.'}/>}</tbody>
+        </table>
+      </VendorCard>
+      <StaffPager payload={state.data} page={report.page} onChange={value => report.change('page', String(value))} loading={state.loading}/>
+      {selected && <StaffModal title={`${selected.booking_code} · ${selected.item_name}`} onClose={() => setSelected(null)}><StaffDetails values={[['Devotee', selected.devotee_name || selected.contact_name], ['Nakshatra', selected.star], ['Service date', staffDate(selected.service_date, false)], ['Quantity', selected.quantity], ['Amount', money(selected.amount)], ['Item status', titleCase(selected.status)], ['Payment / booking status', titleCase(selected.booking_status)], ['Contact', `${selected.contact_name} · ${selected.contact_mobile || '—'}`], ['Receipt number', selected.receipt_number], ['Prasadam', titleCase(selected.prasadam?.method)], ['Delivery status', titleCase(selected.prasadam?.status)]]}/></StaffModal>}
+    </>
+  }
   return <><VendorHeading title={title} text={text} action={<button className="btn-g" disabled={action.busy || state.loading || !!state.error} onClick={exportCsv}><Download size={15}/>Export CSV</button>}/><Filters report={report} search types={!type} statuses={['pending', 'confirmed', 'scheduled', 'performed', 'completed', 'cancelled', 'failed']}/><VendorLoad state={state}/><StaffNotice error={action.error}/>
     {state.data && <p className="mb-3 text-sm text-brown-500">{state.data.count} record(s) · {money(state.data.amount_total)} total</p>}
     <VendorTable head={['Booking', 'Item / purpose', 'Devotee / donor', 'Service date', 'Quantity', 'Amount', 'Status', '']}>
