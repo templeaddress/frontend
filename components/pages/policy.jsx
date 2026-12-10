@@ -22,7 +22,7 @@ const copy = {
   privacy: [
     'TempleAddress uses account, contact, devotee and ritual details only to operate listings, bookings, receipts, notifications and support.',
     'Public pages mask official contacts. Full contact details are available only after an authenticated reveal and are protected by rate limits and audit logs.',
-    'TempleAddress uses Google Analytics 4 to understand how visitors use selected public pages. Before you choose an analytics preference, Google may receive limited measurements, such as page views, without analytics cookies. You can manage your choice using the analytics controls below the homepage footer.',
+    'TempleAddress uses Google Analytics 4 to count visits and understand how visitors use selected public pages. Page addresses are reported without listing identifiers or personal details, and advertising features are turned off. You can accept or decline analytics at any time using Cookie settings in the site footer.',
   ],
   data: [
     'Booking, payment, receipt, chart and payout records are retained as linked operational and audit records.',
@@ -38,8 +38,8 @@ const copy = {
   ],
   cookie: [
     'TempleAddress uses essential browser storage and cookies for authentication, security and session continuity.',
-    'Optional analytics or marketing storage must not be enabled without the applicable notice and consent controls.',
-    'Google Analytics may receive limited measurements without analytics cookies before you choose. Select Allow analytics to let Google Analytics use analytics cookies, or select Decline analytics to stop future analytics measurement. TempleAddress saves your preference in your browser. You can change it using the analytics controls below the homepage footer.',
+    'TempleAddress does not use advertising or marketing cookies.',
+    'TempleAddress uses Google Analytics cookies to measure visits to public pages. A notice is shown on your first visit. Visitors in the European Economic Area, the United Kingdom and Switzerland are measured with analytics cookies only after selecting Accept; elsewhere analytics starts on your first visit unless you select Decline. Declining stops measurement and removes Google Analytics cookies. TempleAddress saves your choice in your browser, and you can change it at any time using Cookie settings in the site footer.',
   ],
 }
 

@@ -6,13 +6,13 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { Field, Input, PublicShell } from '@/components/ui'
 import ListingReturnLink from '@/components/ListingReturnLink'
 import ReceiptIdentity from '@/components/ReceiptIdentity'
-import { CreditCard, Phone, Download, Printer, Share2 } from 'lucide-react'
+import { CalendarDays, Clock3, CreditCard, Phone, Download, Plus, Printer, Share2 } from 'lucide-react'
 import { API_ORIGIN } from '@/lib/api'
 import PublicText, { LANGUAGE_CHANGED } from '@/components/PublicText'
 import { clientApi, isVerifiedUser, publicCatalogueApi, readAuth, requireAuth, saveAuth } from '@/lib/client-api'
 import { apiCollection } from '@/lib/catalogue'
 import StarSelect from './StarSelect'
-import { earliestDate, indiaDate, recurringDates } from '@/lib/booking-dates'
+import { displayDate, displayTime, earliestDate, indiaDate, recurringDates } from '@/lib/booking-dates'
 import OtpInput from './OtpInput'
 import styles from './Template.module.css'
 
@@ -71,6 +71,10 @@ function prasadamChoices(option) {
     ...(home.enabled ? [['home_delivery', `Send by post / courier · ${money(home.charge || 0)} per unit${home.timeframe ? ` · ${home.timeframe}` : ''}`]] : []),
     ['not_applicable', 'Not needed']]
 }
+
+// List filters drawn from what the catalogue carries: live (today only), special (fixed-date) and regular poojas.
+const POOJA_GROUPS = [['all', 'All poojas'], ['daily', 'Daily poojas'], ['live', 'Live today'], ['special', 'Special poojas']]
+const poojaGroup = option => option.item_type === 'special_pooja' ? 'special' : option.is_live ? 'live' : 'daily'
 
 const money = value => `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const localMobile = value => String(value || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '')
@@ -140,15 +144,18 @@ function RemainingSlots({ path }) {
 }
 
 // One devotee line for a pooja or special pooja; prefilled from the signed-in profile or a saved family member.
-function AddForm({ listingSlug, option, me, family, stars, onAdd, onCancel, busy, error }) {
+function AddForm({ listingSlug, option, me, family, stars, guestMobile = '', onAdd, onCancel, busy, error }) {
   const self = { name: me?.name || '', star: me?.default_ritual_details?.star_value || '' }
   const [who, setWho] = useState(me ? 'me' : 'other')
   const [devotee, setDevotee] = useState(self.name)
   const [star, setStar] = useState(self.star)
   const [date, setDate] = useState(option.item_type === 'special_pooja' ? option.occurrence.date : earliestDate(option))
   const [quantity, setQuantity] = useState(1)
-  const availabilityPath = option.item_type === 'pooja' && date
-    ? `listings/${encodeURIComponent(listingSlug)}/availability?${new URLSearchParams({ item: option.uuid, date })}`
+  // Guests give their mobile here too; it fills the Devotee Information step, where it stays editable and is verified by OTP.
+  const [mobile, setMobile] = useState(me ? '' : localMobile(guestMobile))
+  const earliest = option.item_type === 'special_pooja' ? '' : earliestDate(option)
+  const availabilityPath = date && ['pooja', 'special_pooja'].includes(option.item_type)
+    ? `listings/${encodeURIComponent(listingSlug)}/availability?${new URLSearchParams({ item: option.uuid, date, item_type: option.item_type })}`
     : null
   const quantityHint = availabilityPath && <RemainingSlots key={availabilityPath} path={availabilityPath}/>
   const choices = prasadamChoices(option)
@@ -164,14 +171,19 @@ function AddForm({ listingSlug, option, me, family, stars, onAdd, onCancel, busy
     if (value === 'me') { setDevotee(self.name); setStar(self.star) } else if (member) { setDevotee(member.name); setStar(member.star_value || '') } else { setDevotee(''); setStar('') }
   }
   const chip = (value, label) => <button type="button" key={value} onClick={() => choose(value)} aria-pressed={who === value} className={`rounded-full border px-3 py-1 text-sm ${who === value ? 'border-saffron-600 bg-saffron-50 font-semibold text-saffron-700' : 'border-brown-200'}`}>{label}</button>
-  return <form onSubmit={event => { event.preventDefault(); onAdd({ who, devotee_name: devotee.trim(), star_value: star, service_date: date, quantity: Number(quantity), prasadam: { method: prasadam }, recurrence: repeat ? { frequency, count: Number(count) } : null, dates }) }} className="mt-4 space-y-4 border-t pt-4">
+  return <form onSubmit={event => { event.preventDefault(); if (!me && mobile.length !== 10) return
+    onAdd({ who, devotee_name: devotee.trim(), contact_mobile: me ? '' : mobile, star_value: star, service_date: date, quantity: Number(quantity), prasadam: { method: prasadam }, recurrence: repeat ? { frequency, count: Number(count) } : null, dates }) }} className="mt-4 space-y-4 border-t pt-4">
     <div><p className="text-sm font-semibold"><PublicText>Who is this pooja for?</PublicText></p><div className="mt-2 flex flex-wrap gap-2">{chip('me', `Me${self.name ? ` (${self.name})` : ''}`)}{family.map(row => chip(row.uuid, row.name))}{chip('other', 'Someone else')}</div></div>
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label={<PublicText>Devotee name</PublicText>}><Input value={devotee} onChange={event => setDevotee(event.target.value)} maxLength={160} required placeholder="Name for the sankalpam"/></Field>
       <Field label="Nakshatra (star)"><StarSelect stars={stars} value={star} onChange={event => setStar(event.target.value)}/></Field>
+      {!me && <Field label={<PublicText>Your mobile number</PublicText>} hint="For the receipt and booking updates. We verify it with an OTP before payment." className="sm:col-span-2"><div className="flex"><span className="input w-16 shrink-0 rounded-r-none bg-brown-50 text-center">+91</span><Input value={mobile} onChange={event => setMobile(event.target.value.replace(/\D/g, '').slice(0, 10))} inputMode="tel" autoComplete="tel-national" pattern="[0-9]{10}" title="Enter a 10-digit mobile number" required placeholder="98765 43210" aria-label="Your mobile number"/></div></Field>}
       {option.item_type === 'special_pooja'
-        ? <Field label="Date"><p className="input bg-brown-50">{option.occurrence.date} · {option.occurrence.start_time?.slice(0, 5)}</p></Field>
-        : <Field label={<PublicText>Pooja date</PublicText>} hint={option.is_live ? 'Live pooja: today only, until its end time.' : `Book at least ${option.lead_time_hours || 0} hours ahead; tomorrow closes at 7:30 PM.`}><Input type="date" min={earliestDate(option)} max={option.is_live ? indiaDate() : undefined} value={date} onChange={event => setDate(event.target.value)} required/></Field>}
+        ? <div className={`${styles.dateField} sm:col-span-2`}><p className="flex items-center gap-2 text-sm font-semibold"><CalendarDays size={17} className="text-saffron-600"/><PublicText>Pooja date</PublicText></p><p className={styles.dateChosen}>{displayDate(option.occurrence.date, true)} · {displayTime(option.occurrence.start_time)}{option.occurrence.end_time ? ` – ${displayTime(option.occurrence.end_time)}` : ''}</p><p className="mt-1 text-xs text-brown-500"><PublicText>This special pooja is held on a fixed date.</PublicText></p></div>
+        : <div className={`${styles.dateField} sm:col-span-2`}><label htmlFor={`pooja-date-${option.uuid}`} className="flex items-center gap-2 text-sm font-semibold"><CalendarDays size={17} className="text-saffron-600"/><PublicText>Choose your pooja date</PublicText></label>
+          <Input id={`pooja-date-${option.uuid}`} className="input mt-2" type="date" min={earliest} max={option.is_live ? indiaDate() : undefined} value={date} onChange={event => setDate(event.target.value)} required/>
+          {date && <p className={styles.dateChosen} aria-live="polite">{displayDate(date, true)}{option.start_time ? ` · ${displayTime(option.start_time)}` : ''}</p>}
+          <p className="mt-1 text-xs text-brown-500">{option.is_live ? 'Live pooja: today only, until its end time.' : `Tap the date to pick any day from ${displayDate(earliest)}. Book at least ${option.lead_time_hours || 0} hours ahead; the next day's list closes at 7:30 PM.`}</p></div>}
       <Field label="Prasadam"><select className="input" value={prasadam} onChange={event => setPrasadam(event.target.value)}>{choices.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
       <Field label={<PublicText>Quantity</PublicText>} hint={quantityHint}><Input type="number" min="1" max="20" value={quantity} onChange={event => setQuantity(event.target.value)} required/></Field>
     </div>
@@ -204,6 +216,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
   const [showSelection, setShowSelection] = useState(false)
   const selectionDialog = useRef(null)
   const [query, setQuery] = useState('')
+  const [group, setGroup] = useState('all')
   const [donation, setDonation] = useState({ purpose: requested, amount: '', name: '', citizenConfirmed: false })
   const [contact, setContact] = useState({ name: '', mobile: '', email: '' })
   const [otp, setOtp] = useState({ challenge: null, code: '' })
@@ -223,7 +236,9 @@ export function Phase1Checkout({ mode = 'booking' }) {
     const specials = (listing?.events || []).filter(row => row.registration_mode === 'paid_booking').flatMap(event => (event.occurrences || []).filter(occurrence => occurrence.status === 'scheduled').map(occurrence => ({ ...event, uuid: occurrence.uuid, target_uuid: occurrence.uuid, item_type: 'special_pooja', event_uuid: event.uuid, occurrence, name_en: `${event.name_en} — ${occurrence.date}` })))
     return [...poojas, ...specials]
   }, [listing, mode])
-  const visible = options.filter(row => !query || `${row.name_en} ${row.name_ml || ''}`.toLowerCase().includes(query.toLowerCase())
+  const groupCounts = POOJA_GROUPS.map(([key, label]) => [key, label, options.filter(row => key === 'all' || poojaGroup(row) === key).length])
+  const showGroups = groupCounts.filter(([key, , count]) => key !== 'all' && count > 0).length > 1
+  const visible = options.filter(row => !showGroups || group === 'all' || poojaGroup(row) === group).filter(row => !query || `${row.name_en} ${row.name_ml || ''}`.toLowerCase().includes(query.toLowerCase())
     || row.original_name_en?.toLowerCase().includes(query.toLowerCase()))
   const total = cart.reduce((sum, row) => sum + row.amount, 0)
   const needsAddress = cart.some(row => row.delivery)
@@ -347,7 +362,7 @@ export function Phase1Checkout({ mode = 'booking' }) {
       const date = option.item_type === 'special_pooja' ? option.occurrence.date : line.recurrence ? `${line.dates.length} dates · ${line.dates[0]} to ${line.dates.at(-1)}` : line.service_date
       setCart(rows => [...rows, { key, item, name: option.name_en, date, devotee: line.devotee_name, star: stars.find(row => row.code === line.star_value)?.name_en || '', quantity: line.quantity, amount: Number(quoted.amount_total), delivery: line.prasadam?.method === 'home_delivery' }])
       setEditing('')
-      if (line.who === 'me') setContact(value => ({ ...value, name: value.name || line.devotee_name }))
+      if (line.who === 'me' || !me) setContact(value => ({ ...value, name: value.name || line.devotee_name, mobile: !me && line.contact_mobile ? line.contact_mobile : value.mobile }))
       // Remember the devotee's own star the first time they give it, so later bookings are prefilled.
       if (line.who === 'me' && line.star_value && me && !me.default_ritual_details?.star_value) {
         const default_ritual_details = { ...(me.default_ritual_details || {}), star_kind: 'nakshatra', star_value: line.star_value }
@@ -510,15 +525,25 @@ export function Phase1Checkout({ mode = 'booking' }) {
     <Stepper labels={labels} step={step} original={mode === 'booking'}/>
 
     {step === 1 && mode === 'booking' && <div className={styles.selectionStage}>
-      <section className={styles.section}><h2><PublicText>Available Poojas</PublicText></h2><Input placeholder="Search pooja name" value={query} onChange={event => setQuery(event.target.value)} aria-label="Search poojas"/>
+      <section className={styles.section}><h2><PublicText>Available Poojas</PublicText></h2>
+        <p className="-mt-2 mb-3 flex items-center gap-2 text-sm text-brown-700"><CalendarDays size={16} className="shrink-0 text-saffron-600"/><PublicText>Choose a pooja, then pick the date you want it performed.</PublicText></p>
+        <Input placeholder="Search pooja name" value={query} onChange={event => setQuery(event.target.value)} aria-label="Search poojas"/>
+        {showGroups && <div className={styles.poojaFilters} role="group" aria-label="Filter poojas">{groupCounts.filter(([key, , count]) => key === 'all' || count > 0).map(([key, label, count]) => <button type="button" key={key} aria-pressed={group === key} onClick={() => setGroup(key)}>{label} ({count})</button>)}</div>}
         <p className={`${styles.hint} mt-3`}>Showing {visible.length} of {options.length} poojas</p>
       {!options.length && <p className="py-5 text-sm text-brown-500"><PublicText>Online booking is not available for this listing yet.</PublicText></p>}
-      {visible.map(option => <article key={option.uuid} id={`pooja-${option.uuid}`} className={`${styles.poojaCard} ${editing === option.uuid ? 'ring-2 ring-saffron-300' : ''}`}>
-        <div className={styles.poojaHeader}><div><h3>{option.name_en}</h3>{option.name_ml && (!option.original_name_en || option.name_ml !== option.name_en) && <p className="text-sm text-brown-500">{option.name_ml}</p>}
-          <div className="mt-2 flex flex-wrap gap-2 text-xs">{option.is_live && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">Live today</span>}{option.item_type === 'special_pooja' && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-blue-800">Special pooja</span>}{option.lead_time_hours > 0 && !option.is_live && <span className="rounded-full bg-brown-100 px-2 py-0.5">Book {option.lead_time_hours}h ahead</span>}</div></div>
-          <div className="text-right"><p className={styles.price}>{money(option.price)}</p>{editing !== option.uuid && <button type="button" disabled={busy} className="btn-g mt-2" onClick={() => { setEditing(option.uuid); setError('') }}>+ Add</button>}</div></div>
-        {editing === option.uuid && <AddForm listingSlug={slug} option={option} me={me} family={family} stars={stars} busy={busy} error={error} onAdd={line => addToCart(option, line)} onCancel={() => { setEditing(''); setError('') }}/>}
-      </article>)}
+      {visible.map(option => {
+        const special = option.item_type === 'special_pooja'
+        const nextDate = special ? option.occurrence.date : earliestDate(option)
+        const startsAt = displayTime(special ? option.occurrence.start_time : option.start_time)
+        const inCart = cart.filter(row => row.item.target_uuid === option.target_uuid).length
+        return <article key={option.uuid} id={`pooja-${option.uuid}`} className={`${styles.poojaCard} ${editing === option.uuid ? 'ring-2 ring-saffron-300' : ''}`}>
+        <div className={styles.poojaBody}><div className="min-w-0"><h3>{special ? option.name_en.replace(/ — \d{4}-\d{2}-\d{2}$/, '') : option.name_en}</h3>{option.name_ml && (!option.original_name_en || option.name_ml !== option.name_en) && <p className="ml text-sm text-brown-500">{option.name_ml}</p>}
+          <div className={styles.poojaMeta}>{option.is_live && <span className="!bg-amber-100 !text-amber-800">Live today</span>}{special && <span className="!bg-blue-100 !text-blue-800">Special pooja</span>}{startsAt && <span><Clock3 size={12} aria-hidden="true"/>{special ? startsAt : `Starts ${startsAt}`}</span>}{option.lead_time_hours > 0 && !option.is_live && !special && <span>Book {option.lead_time_hours}h ahead</span>}{inCart > 0 && <span className="!bg-emerald-50 !text-emerald-700">✓ {inCart} added</span>}</div>
+          <p className={styles.dateCue}><CalendarDays size={15} className="shrink-0 text-saffron-600" aria-hidden="true"/>{special ? <span><PublicText>Held on</PublicText> <b>{displayDate(nextDate)}</b></span> : option.is_live ? <span><b><PublicText>Today only</PublicText></b> · <PublicText>until it ends</PublicText></span> : <span><PublicText>Choose your date</PublicText> · <PublicText>from</PublicText> <b>{displayDate(nextDate)}</b></span>}</p></div>
+          <div className={styles.poojaAside}><p className={styles.price}>{money(option.price)}</p>{editing !== option.uuid && <button type="button" disabled={busy} className={styles.addButton} onClick={() => { setEditing(option.uuid); setError('') }} aria-label={`Click here to add ${option.name_en}`}><Plus size={16} aria-hidden="true"/><PublicText>Click here to Add</PublicText></button>}</div></div>
+        {editing === option.uuid && <AddForm listingSlug={slug} option={option} me={me} family={family} stars={stars} guestMobile={contact.mobile} busy={busy} error={error} onAdd={line => addToCart(option, line)} onCancel={() => { setEditing(''); setError('') }}/>}
+      </article>})}
+      {visible.length === 0 && options.length > 0 && <p className="py-5 text-sm text-brown-500"><PublicText>No poojas match your search.</PublicText></p>}
       {!editing && !showSelection && alert}</section>
       {cart.length > 0 && <button type="button" className={styles.summaryBar} aria-haspopup="dialog" aria-controls="selected-poojas-dialog" aria-expanded={showSelection} onClick={() => setShowSelection(true)}>
         <span className={styles.summaryInfo} aria-live="polite"><strong>{cart.length} Pooja{cart.length > 1 ? 's' : ''} added</strong><span>Total {money(total)}</span></span><span className={styles.summaryContinue}>Continue Booking →</span>
