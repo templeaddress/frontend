@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Field, Input } from '@/components/ui'
 import { clientApi } from '@/lib/client-api'
 import { specialPoojaBody } from '@/lib/special-pooja'
+import { StaffModal } from './StaffUI'
 
 const money = value => `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -52,9 +53,10 @@ export function VendorSpecialPoojas({ listing }) {
   }
   if (listing.listing_type === 'service') return null
   return <section className="mt-10">
-    <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">Special poojas</h2><button className="btn-p" onClick={() => setEditing('new')}>Add special pooja</button></div>
-    {message ? <p role="status" className="mb-3 rounded-lg bg-amber-50 p-3 text-sm">{message}</p> : null}
-    {editing ? <div className="mb-6 rounded-2xl border border-brown-100 bg-white p-5">
+    <div className="mb-3 flex items-center justify-between"><h2 className="text-lg font-semibold">Special poojas</h2><button className="btn-p" onClick={() => { setMessage(''); setEditing('new') }}>Add special pooja</button></div>
+    {message && !editing ? <p role="status" className="mb-3 rounded-lg bg-amber-50 p-3 text-sm">{message}</p> : null}
+    {editing ? <StaffModal wide title={editing === 'new' ? 'Add special pooja' : `Edit ${editing.name_en}`} onClose={() => { if (!busy) setEditing(null) }}>
+      {message ? <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm">{message}</p> : null}
 
       {editing !== 'new' && <details key={editing.uuid} open className="mb-6 border-b border-brown-100 pb-5">
         <summary className="cursor-pointer font-semibold">Daily capacity by date</summary>
@@ -94,7 +96,7 @@ export function VendorSpecialPoojas({ listing }) {
       </details>}
       <SpecialPoojaForm create={editing === 'new'} allowSchedule value={editing === 'new' ? {} : editing} busy={busy} onCancel={() => setEditing(null)}
       onSubmit={body => run(() => editing === 'new' ? clientApi(base, { method: 'POST', body }) : clientApi(`${base}/${editing.uuid}`, { method: 'PATCH', body }), editing === 'new' ? 'Sent to TempleAddress for review.' : 'Saved.')}/>
-    </div> : null}
+    </StaffModal> : null}
     <div className="overflow-x-auto rounded-2xl border border-brown-100 bg-white"><table className="w-full text-sm"><thead><tr>{['Special pooja', 'Price', 'Next date', 'Prasadam', 'Status', ''].map(label => <th key={label} className="th">{label}</th>)}</tr></thead><tbody>
       {rows.map(row => <tr key={row.uuid}>
         <td className="td font-semibold">{row.name_en}<div className="text-xs text-brown-500">{row.code}</div></td>
@@ -102,7 +104,7 @@ export function VendorSpecialPoojas({ listing }) {
         <td className="td">{row.occurrences?.find(o => o.status === 'scheduled')?.date || '—'}</td>
         <td className="td">{[row.prasadam_details?.collection ? 'Counter' : null, row.prasadam_details?.home_delivery?.enabled ? 'Post' : null].filter(Boolean).join(' · ') || '—'}</td>
         <td className="td">{row.publication_status}</td>
-        <td className="td whitespace-nowrap"><button className="btn-g mr-2" onClick={() => setEditing(row)}>Edit</button>
+        <td className="td whitespace-nowrap"><button className="btn-g mr-2" onClick={() => { setMessage(''); setEditing(row) }}>Edit</button>
           {row.publication_status === 'disabled'
             ? <button className="btn-g mr-2" disabled={busy} onClick={() => run(() => clientApi(`${base}/${row.uuid}/enable`, { method: 'POST', body: {} }), 'Enabled.')}>Enable</button>
             : <button className="btn-g mr-2" disabled={busy} onClick={() => run(() => clientApi(`${base}/${row.uuid}`, { method: 'DELETE' }), 'Removed (deleted if never booked, otherwise disabled).')}>{['draft', 'review', 'rejected'].includes(row.publication_status) ? 'Delete' : 'Disable'}</button>}
