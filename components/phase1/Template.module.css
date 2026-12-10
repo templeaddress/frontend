@@ -19,6 +19,36 @@
 .poojaHeader { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
 .poojaHeader h3 { font-size: 1.15rem; font-weight: 600; }
 .price { color: #ca6b1f; font-size: 1.3rem; font-weight: 700; white-space: nowrap; }
+.poojaCard { transition: border-color .2s, box-shadow .2s; }
+.poojaCard:hover { border-color: #f2b98a; box-shadow: 0 8px 22px #c95f1d14; }
+.poojaBody { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem 1rem; align-items: start; }
+.poojaBody h3 { font-size: 1.15rem; font-weight: 600; line-height: 1.3; }
+.poojaAside { display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; text-align: right; }
+.poojaMeta { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .55rem; font-size: .75rem; }
+.poojaMeta > span { display: inline-flex; align-items: center; gap: .25rem; border-radius: 999px; padding: .15rem .55rem; background: #f8f3ec; color: #4a3527; }
+.dateCue { display: flex; align-items: center; gap: .4rem; margin-top: .65rem; font-size: .85rem; color: #4a3527; }
+.dateCue b { color: #a24a13; }
+.poojaFilters { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .9rem; }
+.poojaFilters button { border: 1px solid #dcc8b0; border-radius: 999px; background: #fff; padding: .35rem .85rem; font-size: .85rem; color: #4a3527; }
+.poojaFilters button[aria-pressed="true"] { border-color: #2e2019; background: #2e2019; color: #fff; font-weight: 600; }
+.addButton { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; border: 0; border-radius: 999px; background: linear-gradient(180deg, #f28b47, #e8722a); color: #fff; padding: .6rem 1.05rem; font-size: .9rem; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 16px #e8722a40; animation: addGlow 2.4s ease-in-out infinite; transition: transform .15s, background .15s; }
+.addButton:hover { background: linear-gradient(180deg, #e8722a, #c95f1d); transform: translateY(-1px); }
+.addButton:focus-visible { outline: 3px solid #a24a13; outline-offset: 2px; }
+.addButton:disabled { opacity: .55; animation: none; }
+@keyframes addGlow { 0%, 100% { box-shadow: 0 6px 16px #e8722a40, 0 0 0 0 #e8722a59; } 50% { box-shadow: 0 6px 16px #e8722a40, 0 0 0 7px #e8722a00; } }
+.dateField { border: 1px solid #f2b98a; border-radius: 14px; background: #fff4ea; padding: .85rem 1rem 1rem; }
+.dateField input[type="date"] { font-size: 1rem; font-weight: 600; background: #fff; }
+.dateField input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .8; }
+.dateChosen { margin-top: .4rem; font-size: .9rem; font-weight: 600; color: #a24a13; }
+@media (prefers-reduced-motion: reduce) {
+  .addButton { animation: none; transition: none; }
+  .addButton:hover { transform: none; }
+}
+@media (max-width: 560px) {
+  .poojaBody { grid-template-columns: minmax(0, 1fr); }
+  .poojaAside { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; border-top: 1px dashed #e8e1d4; padding-top: .7rem; }
+  .addButton { padding: .55rem .9rem; font-size: .85rem; }
+}
 .summaryBar { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); z-index: 20; display: flex; width: min(calc(100vw - 2rem), 1280px); align-items: center; justify-content: space-between; gap: 1rem; border: 0; border-radius: 999px; background: linear-gradient(180deg, #f7812d, #ff7a1a); color: #fff; padding: .9rem 1rem .9rem 2rem; text-align: left; box-shadow: 0 10px 22px #ff7a1a47, inset 0 2px 3px #ffffff38; }
 .summaryBar:focus-visible { outline: 3px solid #8a3f05; outline-offset: 3px; }
 .summaryInfo { display: flex; flex-direction: column; gap: .1rem; }
