@@ -3,6 +3,8 @@
 // Festival committee field app: Malayalam-first, large touch targets, one-handed use, safe retries on weak networks.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
+import { CalendarDays, HandCoins, LogOut, Package, ReceiptText, Wallet } from 'lucide-react'
+import { API_ORIGIN } from '@/lib/api'
 import { amountAfterHeadChange, clearCommitteeSession, clearFieldAttempt, committeeApi, fixedHeadAmount, headLabel, normalizeCommitteePhone, readCommitteeSession, rupees, saveCommitteeSession, submitField } from '@/lib/committee-api'
 
 const T = {
@@ -40,14 +42,16 @@ const T = {
   closeBook: ['ടോക്കൺ ബുക്ക് പൂർത്തിയായി', 'Token book finished'],
   pending: ['കൈവശമുള്ള പണം', 'Cash with you'],
   logout: ['ലോഗ്ഔട്ട്', 'Log out'],
+  confirmLogout: 'ലോഗ്ഔട്ട് ചെയ്യട്ടെ? · Log out of field collection?',
 }
-const L = ({ k, onDark = false }) => <span><span className="block text-base font-semibold" lang="ml">{T[k][0]}</span><span lang="en" className={`block text-xs ${onDark ? 'text-white' : 'text-stone-700'}`}>{T[k][1]}</span></span>
+const L = ({ k, onDark = false }) => <span className="block leading-snug"><span className="block text-base font-semibold" lang="ml">{T[k][0]}</span><span lang="en" className={`block text-sm font-normal ${onDark ? 'text-white/90' : 'text-stone-600'}`}>{T[k][1]}</span></span>
 
-const input = 'mt-1 w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-lg focus:border-orange-600 focus:outline-none'
-const button = 'w-full rounded-xl bg-orange-700 px-4 py-4 text-lg font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-800 disabled:bg-stone-600'
+const input = 'mt-2 h-14 w-full rounded-xl border-2 border-stone-300 bg-white px-4 text-lg text-stone-900 focus:border-orange-600 focus:outline-none focus:ring-4 focus:ring-orange-600/20'
+const button = 'flex min-h-14 w-full items-center justify-center rounded-xl bg-orange-700 px-4 py-3 text-lg font-semibold shadow-sm active:bg-orange-800 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-800 disabled:bg-stone-400'
+const card = 'space-y-5 rounded-2xl bg-white p-4 shadow-sm'
 
 function Field({ k, children }) {
-  return <label className="block"><L k={k}/>{children}</label>
+  return <label className="block text-stone-800"><L k={k}/>{children}</label>
 }
 
 function fieldScope(context, bookUuid, operation) {
@@ -65,7 +69,7 @@ function FieldSaveError({ error, scope, onAbandon }) {
   </div>
 }
 
-function Login({ onDone }) {
+function Login({ onDone, identity }) {
   const [mobile, setMobile] = useState('')
   const [challenge, setChallenge] = useState(null)
   const [otp, setOtp] = useState('')
@@ -105,6 +109,7 @@ function Login({ onDone }) {
     {!challenge ? <>
       <Field k="mobile"><input className={input} inputMode="tel" autoComplete="tel" value={mobile} onChange={e => setMobile(e.target.value)} placeholder="9876543210"/></Field>
       <button className={button} disabled={busy || !e164} onClick={requestCode}><L k="sendOtp" onDark/></button>
+      <CommitteeLogo identity={identity} className="mx-auto mt-6 max-h-56 w-auto max-w-full object-contain"/>
     </> : <>
       <p role="status" lang="en" className="text-sm text-stone-700">{challenge.debug_otp
         ? <>Local test OTP for {challenge.destination}: <strong>{challenge.debug_otp}</strong></>
@@ -120,6 +125,14 @@ function Login({ onDone }) {
   </div>
 }
 
+// The committee's receipt logo uploaded by the vendor; renders nothing when there is none or it fails to load.
+function CommitteeLogo({ identity, className }) {
+  const [failed, setFailed] = useState(false)
+  if (!identity?.logo_id || failed) return null
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={`${API_ORIGIN}/receipt-logos/${identity.logo_id}`} alt={identity.name_en || 'Committee logo'} className={className} onError={() => setFailed(true)}/>
+}
+
 const MODES = [
   { value: 'cash', label: ['പണം', 'Cash'] },
   { value: 'bank', label: ['ബാങ്ക് / ചെക്ക് / UPI', 'Bank / Cheque / UPI'] },
@@ -128,6 +141,9 @@ const MODES = [
 ]
 const BANK_KINDS = [['upi', 'UPI'], ['bank', 'Bank transfer'], ['cheque', 'Cheque']]
 const CHANNEL_LABEL = { whatsapp: 'WhatsApp', sms: 'SMS' }
+
+// Every save in field entry asks first, so a stray tap never issues a receipt or records cash.
+const confirmSave = detail => window.confirm(`സേവ് ചെയ്യട്ടെ? · Save this entry?${detail ? `\n\n${detail}` : ''}`)
 
 function suggestedReceipt(context, code) {
   const row = context.token_books.find(book => book.code === code)
@@ -171,7 +187,8 @@ function CollectionForm({ context, bookUuid, onSaved }) {
   const firstToken = context.token_books[0]
   const [form, setForm] = useState({ token_book_code: firstToken?.code || '', receipt_no: suggestedReceipt(context, firstToken?.code), head_uuid: firstToken?.default_head_uuid || '', amount: '', donor_name: '', donor_phone: '', payment_mode: 'cash', bank_kind: 'upi', reference: '' })
   const [state, setState] = useState({ busy: false, error: '', result: null })
-  const heads = context.heads
+  const allowedHeads = context.token_books.find(row => row.code === form.token_book_code)?.allowed_head_uuids || []
+  const heads = allowedHeads.length ? context.heads.filter(row => allowedHeads.includes(row.uuid)) : context.heads
   const fixedAmount = fixedHeadAmount(heads.find(row => row.uuid === form.head_uuid))
   const scope = fieldScope(context, bookUuid, 'collection')
   // Fill the next printed receipt number whenever the field is empty (first load, after a save, after changing token book).
@@ -184,12 +201,15 @@ function CollectionForm({ context, bookUuid, onSaved }) {
     if (name === 'token_book_code') {
       next.receipt_no = suggestedReceipt(context, value)
       const book = context.token_books.find(row => row.code === value)
-      if (book?.default_head_uuid && !current.head_uuid) next.head_uuid = book.default_head_uuid
+      const allowed = book?.allowed_head_uuids || []
+      if (allowed.length && !allowed.includes(next.head_uuid)) next.head_uuid = ''
+      if (book?.default_head_uuid && !next.head_uuid) next.head_uuid = book.default_head_uuid
     }
     return next
   })
   const submit = async (event) => {
     event.preventDefault()
+    if (!confirmSave(`Receipt ${form.receipt_no || '—'} · ${rupees(fixedAmount || form.amount)}${form.donor_name ? ` · ${form.donor_name}` : ''}`)) return
     setState({ busy: true, error: '', result: null })
     try {
       const mode = form.payment_mode === 'bank' ? form.bank_kind : form.payment_mode
@@ -209,7 +229,7 @@ function CollectionForm({ context, bookUuid, onSaved }) {
   const upiUrl = isUpi && context.direct_upi_id && /^\d{1,12}(?:\.\d{1,2})?$/.test(upiAmount) && Number(upiAmount) > 0
     ? `upi://pay?${new URLSearchParams({ pa: context.direct_upi_id, pn: context.committee.name_en, am: Number(upiAmount).toFixed(2), cu: 'INR' })}`
     : ''
-  return <form onSubmit={submit} className="space-y-4">
+  return <form onSubmit={submit} className={card}>
     {context.token_books.length ? <Field k="tokenBook"><select className={input} value={form.token_book_code} onChange={e => set('token_book_code', e.target.value)}>
       <option value="" disabled>Select token book</option>{context.token_books.map(row => <option key={row.code} value={row.code}>{row.code} ({row.receipt_from}–{row.receipt_to}){row.next_receipt_no ? '' : ' · full'}</option>)}</select></Field> : null}
     <Field k="receipt">{context.token_books.length ? <select className={input} value={form.receipt_no} disabled={!form.receipt_no} required onChange={e => set('receipt_no', e.target.value)}>
@@ -225,12 +245,12 @@ function CollectionForm({ context, bookUuid, onSaved }) {
     <Field k="phone"><input className={input} inputMode="tel" required={mode === 'later'} value={form.donor_phone} onChange={e => set('donor_phone', e.target.value)}/>
       <span className="text-xs text-stone-600">രസീത് WhatsApp / SMS ആയി അയയ്ക്കും · Receipt is sent by WhatsApp or SMS</span></Field>
     <fieldset><legend><L k="mode"/></legend>
-      <div className="mt-1 grid grid-cols-2 gap-2">{MODES.map(row => <button type="button" key={row.value} aria-pressed={mode === row.value} onClick={() => set('payment_mode', row.value)}
-        className={`rounded-xl px-2 py-3 text-sm font-semibold ${mode === row.value ? 'bg-orange-700 text-white' : 'border border-stone-300 bg-white'}`}>
-        <span className="block" lang="ml">{row.label[0]}</span><span className="block text-xs font-normal">{row.label[1]}</span></button>)}</div>
+      <div className="mt-1.5 grid grid-cols-2 gap-2">{MODES.map(row => <button type="button" key={row.value} aria-pressed={mode === row.value} onClick={() => set('payment_mode', row.value)}
+        className={`rounded-xl border-2 px-2 py-3 text-base font-medium ${mode === row.value ? 'border-orange-700 bg-orange-700 text-white' : 'border-stone-300 bg-white text-stone-800'}`}>
+        <span className="block" lang="ml">{row.label[0]}</span><span className="block text-xs font-normal opacity-80">{row.label[1]}</span></button>)}</div>
     </fieldset>
     {mode === 'bank' ? <>
-      <div className="grid grid-cols-3 gap-2">{BANK_KINDS.map(([value, label]) => <label key={value} className={`rounded-xl border p-2 text-center text-sm ${form.bank_kind === value ? 'border-orange-700 bg-orange-50 font-semibold' : 'border-stone-300 bg-white'}`}>
+      <div className="grid grid-cols-3 gap-2">{BANK_KINDS.map(([value, label]) => <label key={value} className={`rounded-xl border-2 p-3 text-center text-base ${form.bank_kind === value ? 'border-orange-700 bg-orange-50 font-semibold' : 'border-stone-300 bg-white'}`}>
         <input type="radio" className="sr-only" name="bank_kind" value={value} checked={form.bank_kind === value} onChange={() => set('bank_kind', value)}/>{label}</label>)}</div>
       <label className="block"><span className="block text-base font-semibold">റഫറൻസ് നമ്പർ · Reference no.</span><span className="block text-xs text-stone-500">UPI ref / UTR / cheque no.</span>
         <input className={input} required={!isUpi} value={form.reference} onChange={e => set('reference', e.target.value)}/>
@@ -248,7 +268,7 @@ function CollectionForm({ context, bookUuid, onSaved }) {
     </> : null}
     {mode === 'online' ? <p className="text-sm text-stone-600">Save to show a payment QR. The receipt is confirmed automatically when the payment arrives.</p> : null}
     {mode === 'later' ? <p className="text-sm text-stone-600">A proforma invoice with a pay link is sent to the donor.</p> : null}
-    <button className={button} disabled={state.busy || (context.token_books.length > 0 && !form.receipt_no)}><L k="save" onDark/></button>
+    <button className={button} disabled={state.busy || (context.token_books.length > 0 && !form.receipt_no)}><span className="text-center"><L k="save" onDark/></span></button>
     {state.result ? <ReceiptResult key={state.result.invoice_uuid} result={state.result} bookUuid={bookUuid} onPaid={onSaved}/> : null}
     <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
   </form>
@@ -258,9 +278,19 @@ function HandoverForm({ context, bookUuid, onSaved }) {
   const [form, setForm] = useState({ token_book_code: context.token_books[0]?.code || '', receipt_start: '', receipt_end: '', declared_total: '', cash_amount: '', bank_amount: '', bank_reference: '', close_token_book: false })
   const [state, setState] = useState({ busy: false, error: '', done: '' })
   const scope = fieldScope(context, bookUuid, 'remittance')
+  const handoverBook = context.token_books.find(row => row.code === form.token_book_code)
+  // Panam elpikkal: fill the book total from the receipts already recorded in this token book (editable).
+  const bookTotal = handoverBook && Number(handoverBook.recorded_total) > 0 ? String(handoverBook.recorded_total) : ''
+  const lastUsed = handoverBook ? (handoverBook.next_receipt_no ? handoverBook.next_receipt_no - 1 : handoverBook.receipt_to) : ''
+  useEffect(() => {
+    if (!handoverBook) return
+    setForm(current => ({ ...current, receipt_start: handoverBook.receipt_from, receipt_end: lastUsed >= handoverBook.receipt_from ? lastUsed : '', declared_total: bookTotal,
+      cash_amount: bookTotal, bank_amount: '' }))
+  }, [handoverBook?.code, bookTotal]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (name, value) => setForm(current => ({ ...current, [name]: value }))
   const submit = async (event) => {
     event.preventDefault()
+    if (!confirmSave(`Token book ${form.token_book_code || '—'} · Receipts ${form.receipt_start || '—'} to ${form.receipt_end || '—'} · Total ${rupees(form.declared_total || 0)}`)) return
     setState({ busy: true, error: '', done: '' })
     try {
       const body = { ...form, declared_total: form.declared_total || '0', cash_amount: form.cash_amount || '0', bank_amount: form.bank_amount || '0' }
@@ -272,9 +302,12 @@ function HandoverForm({ context, bookUuid, onSaved }) {
       setState({ busy: false, error: error.message, done: '' })
     }
   }
-  return <form onSubmit={submit} className="space-y-4">
+  return <form onSubmit={submit} className={card}>
     {context.token_books.length ? <Field k="tokenBook"><select className={input} value={form.token_book_code} onChange={e => set('token_book_code', e.target.value)}>
       <option value="">—</option>{context.token_books.map(row => <option key={row.code} value={row.code}>{row.code}</option>)}</select></Field> : null}
+    {handoverBook ? <p className="rounded-xl bg-stone-100 p-3 text-sm" role="note">
+      രസീതുകൾ · Receipts {handoverBook.receipt_from}–{handoverBook.receipt_to} · First {handoverBook.receipt_from} · Last {handoverBook.receipt_to}
+      {handoverBook.next_receipt_no ? ` · Next available ${handoverBook.next_receipt_no}` : ' · No receipts left'}</p> : null}
     <div className="grid grid-cols-2 gap-3">
       <Field k="start"><input className={input} inputMode="numeric" value={form.receipt_start} onChange={e => set('receipt_start', e.target.value)}/></Field>
       <Field k="end"><input className={input} inputMode="numeric" value={form.receipt_end} onChange={e => set('receipt_end', e.target.value)}/></Field>
@@ -284,7 +317,7 @@ function HandoverForm({ context, bookUuid, onSaved }) {
     <Field k="bank"><input className={input} inputMode="decimal" value={form.bank_amount} onChange={e => set('bank_amount', e.target.value)}/></Field>
     {Number(form.bank_amount) > 0 ? <Field k="bankRef"><input className={input} value={form.bank_reference} onChange={e => set('bank_reference', e.target.value)} required/></Field> : null}
     <label className="flex items-center gap-3 rounded-xl border border-stone-300 p-3"><input type="checkbox" className="h-6 w-6" checked={form.close_token_book} onChange={e => set('close_token_book', e.target.checked)}/><L k="closeBook"/></label>
-    <button className={button} disabled={state.busy}><L k="save" onDark/></button>
+    <button className={button} disabled={state.busy}><span className="text-center"><L k="save" onDark/></span></button>
     {state.done ? <p className="rounded-lg bg-amber-50 p-3" role="status">{state.done}</p> : null}
     <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
   </form>
@@ -310,6 +343,7 @@ function FieldExtra({ mode, bookUuid, context }) {
     event.preventDefault()
     const form = event.currentTarget
     const values = Object.fromEntries(new FormData(form))
+    if (!confirmSave(`${item?.name_ml || item?.name_en || ''}${materials ? ` · ${values.quantity}` : ` · ${values.share_percent}%`}${values.donor_name || values.sponsor_name ? ` · ${values.donor_name || values.sponsor_name}` : ''}`)) return
     setState({ busy: true, error: '', done: '', link: '' })
     try {
       const body = materials
@@ -326,7 +360,7 @@ function FieldExtra({ mode, bookUuid, context }) {
       setState({ busy: false, error: error.message, done: '', link: '' })
     }
   }
-  return <form onSubmit={submit} className="space-y-4">
+  return <form onSubmit={submit} className={card}>
     <Field k={materials ? 'material' : 'item'}><select className={input} name="item_uuid" value={selected} onChange={event => select(event.target.value)} required>
       <option value="">—</option>{rows.map(row => <option key={row.uuid} value={row.uuid}>{row.name_ml || row.name_en}{materials ? ` (${row.unit})` : ''}</option>)}
     </select></Field>
@@ -338,7 +372,7 @@ function FieldExtra({ mode, bookUuid, context }) {
     {!materials && item?.price == null && selected && <Field k="amount"><input className={input} name="amount" inputMode="decimal" required/></Field>}
     <Field k={materials ? 'donor' : 'sponsor'}><input className={input} name={materials ? 'donor_name' : 'sponsor_name'} required={!materials}/></Field>
     <Field k="phone"><input className={input} name={materials ? 'donor_phone' : 'sponsor_phone'} inputMode="tel"/></Field>
-    <button className={button} disabled={state.busy || !selected}><L k="save" onDark/></button>
+    <button className={button} disabled={state.busy || !selected}><span className="text-center"><L k="save" onDark/></span></button>
     {state.done && <p role="status">{T.saved[0]} · {state.done}</p>}
     {state.link && <a className="underline" href={state.link}>പേയ്മെന്റ് ലിങ്ക് · Payment link</a>}
     <FieldSaveError error={state.error} scope={scope} onAbandon={() => setState(current => ({ ...current, error: '' }))}/>
@@ -346,6 +380,8 @@ function FieldExtra({ mode, bookUuid, context }) {
 }
 
 const TABS = ['collect', 'handover', 'mine', 'sponsorship', 'materials']
+const TAB_ICONS = { collect: ReceiptText, handover: HandCoins, mine: Wallet, sponsorship: CalendarDays, materials: Package }
+const TAB_SHORT = { collect: 'സംഭാവന', handover: 'ഏൽപ്പിക്കൽ', mine: 'എന്റെ കണക്ക്', sponsorship: 'പരിപാടി', materials: 'സാധനങ്ങൾ' }
 
 export default function CommitteeField() {
   const [session, setSession] = useState(null)
@@ -354,10 +390,11 @@ export default function CommitteeField() {
   const [context, setContext] = useState(null)
   const [tab, setTab] = useState('collect')
   const [error, setError] = useState('')
+  const [identity, setIdentity] = useState(null)
 
   useEffect(() => {
     setSession(readCommitteeSession())
-    // Stable, shareable URL: /committee/field?book=<uuid>&tab=collect survives reloads.
+    // Stable, shareable URL: /festival/committee/field?book=<uuid>&tab=collect survives reloads.
     const params = new URLSearchParams(window.location.search)
     if (params.get('book')) setBookUuid(params.get('book'))
     if (TABS.includes(params.get('tab'))) setTab(params.get('tab'))
@@ -384,6 +421,12 @@ export default function CommitteeField() {
     })
     return () => { active = false }
   }, [session])
+  useEffect(() => {
+    if (!bookUuid) return
+    let active = true
+    committeeApi(`public/books/${bookUuid}/identity`, { session: null }).then(data => { if (active) setIdentity(data) }, () => {})
+    return () => { active = false }
+  }, [bookUuid])
   const books = useMemo(() => (committees || []).flatMap(row => row.books.filter(book => book.status === 'open')), [committees])
   const canLoadBook = Boolean(session?.token && books.some(book => book.uuid === bookUuid))
   const loadContext = useCallback(() => {
@@ -402,34 +445,46 @@ export default function CommitteeField() {
   const current = canLoadBook && context?.bookUuid === bookUuid ? context.data : null
 
   const logout = async () => {
+    if (!window.confirm(T.confirmLogout)) return
     try { await committeeApi('auth/logout', { method: 'POST' }) } catch { /* the local session is cleared anyway */ }
     clearCommitteeSession()
     setSession(null); setCommittees(null); setContext(null); setBookUuid('')
   }
 
-  return <main className="mx-auto min-h-screen max-w-md bg-stone-50 px-4 pb-16 pt-6" lang="ml">
-    <header className="mb-6 flex items-start justify-between gap-3">
-      <div><h1 className="text-2xl font-bold text-stone-900">{T.title[0]}</h1><p className="text-sm text-stone-500">{session?.committee?.name_ml || session?.committee?.name_en || T.title[1]}</p></div>
-      {session ? <button onClick={logout} className="rounded-lg border border-stone-300 px-3 py-2 text-sm"><L k="logout"/></button> : null}
+  return <main className="mx-auto min-h-screen max-w-md bg-stone-100 px-4 pb-28 pt-4 text-stone-900" lang="ml">
+    <header className="-mx-4 -mt-4 mb-4 flex items-center justify-between gap-3 bg-orange-700 px-4 py-3 text-white">
+      <div className="flex min-w-0 items-center gap-3">
+        {session && identity?.logo_id ? <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full bg-white"><CommitteeLogo identity={identity} className="h-10 w-10 object-contain"/></span> : null}
+        <div className="min-w-0"><h1 className="truncate text-lg font-bold">{session?.committee?.name_ml || session?.committee?.name_en || T.title[0]}</h1><p className="truncate text-sm text-white/90">{T.title[0]} · {T.title[1]}</p></div>
+      </div>
+      {session ? <button type="button" onClick={logout} className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg border-2 border-white px-3 py-1.5 text-sm font-semibold active:bg-orange-800"><LogOut size={18} aria-hidden="true"/><span><span lang="ml" className="block leading-tight">{T.logout[0]}</span><span lang="en" className="block text-xs font-normal leading-tight">{T.logout[1]}</span></span></button> : null}
     </header>
     {error ? <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-red-800">{error}</p> : null}
-    {!session?.token ? <Login onDone={() => { setError(''); setSession(readCommitteeSession()) }}/> : <>
-      {books.length > 1 ? <Field k="book"><select className={`${input} mb-4`} value={bookUuid} onChange={e => setBookUuid(e.target.value)}>
+    {!session?.token ? <Login identity={identity} onDone={() => { setError(''); setSession(readCommitteeSession()) }}/> : <>
+      {books.length > 1 ? <Field k="book"><select className={`${input} mb-3`} value={bookUuid} onChange={e => setBookUuid(e.target.value)}>
         <option value="">—</option>{books.map(book => <option key={book.uuid} value={book.uuid}>{book.name_ml || book.name}</option>)}</select></Field> : null}
       {current ? <>
-        <nav className="mb-5 grid grid-cols-3 gap-2" aria-label="Field forms">
-          {TABS.map(name => <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)} className={`rounded-xl px-2 py-3 text-sm font-semibold ${tab === name ? 'bg-orange-700 text-white' : 'border border-stone-300 bg-white'}`}>{T[name][0]}</button>)}
-        </nav>
+        <h2 className="mb-3 text-xl font-bold text-stone-900" lang="ml">{T[tab][0]} <span lang="en" className="block text-sm font-normal text-stone-600">{T[tab][1]}</span></h2>
         {tab === 'collect' && current.token_books.length === 0 && <p lang="en" role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">No issued token book is available. Ask the committee admin or treasurer to issue one for numbered field receipts.</p>}
         {tab === 'collect' ? <CollectionForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
         {tab === 'handover' ? <HandoverForm key={bookUuid} context={current} bookUuid={bookUuid} onSaved={loadContext}/> : null}
         {['materials', 'sponsorship'].includes(tab) && <FieldExtra key={`${bookUuid}:${tab}`} mode={tab} context={current} bookUuid={bookUuid}/>}
         {tab === 'mine' ? <section className="space-y-3 rounded-2xl bg-white p-5 shadow-sm">
           <L k="pending"/>
-          <p className="text-4xl font-bold">{rupees(current.cash?.pending)}</p>
-          <p className="text-sm text-stone-600">Collected {rupees(current.cash?.collected)} · Remitted {rupees(current.cash?.remitted)} · Awaiting {rupees(current.cash?.awaiting_confirmation)}</p>
+          <p className="text-5xl font-bold text-orange-800">{rupees(current.cash?.pending)}</p>
+          <dl className="divide-y divide-stone-200 text-base">
+            {[['പിരിച്ചത്', 'Collected', current.cash?.collected], ['ഏൽപ്പിച്ചത്', 'Handed over', current.cash?.remitted], ['സ്ഥിരീകരണം കാത്തിരിക്കുന്നു', 'Awaiting confirmation', current.cash?.awaiting_confirmation]].map(([ml, en, value]) =>
+              <div key={en} className="flex items-center justify-between gap-3 py-3"><dt><span lang="ml" className="block font-semibold">{ml}</span><span lang="en" className="text-sm text-stone-600">{en}</span></dt><dd className="text-lg font-semibold tabular-nums">{rupees(value)}</dd></div>)}
+          </dl>
           {current.cash?.days_held ? <p className={`text-sm ${current.cash.days_held > 5 ? 'font-semibold text-red-700' : 'text-stone-600'}`}>{current.cash.days_held} days since the oldest unremitted collection</p> : null}
         </section> : null}
+        <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-stone-200 bg-white pb-[env(safe-area-inset-bottom)]" aria-label="Field forms">
+          <div className="mx-auto grid max-w-md grid-cols-5">
+            {TABS.map(name => { const Icon = TAB_ICONS[name]; return <button key={name} aria-pressed={tab === name} aria-label={T[name][1]} onClick={() => setTab(name)}
+              className={`flex min-h-16 flex-col items-center justify-center gap-0.5 px-1 py-2 text-xs font-semibold ${tab === name ? 'text-orange-800' : 'text-stone-600'}`}>
+              <span className={`rounded-full px-4 py-1 ${tab === name ? 'bg-orange-100' : ''}`}><Icon size={24} aria-hidden="true"/></span><span lang="ml" className="leading-tight">{TAB_SHORT[name]}</span></button> })}
+          </div>
+        </nav>
       </> : !error && (canLoadBook || committees === null ? <p role="status">Loading…</p>
         : books.length === 0 ? <p role="status" lang="en">No open event book is available. Ask the committee admin or treasurer to set one up.</p> : null)}
     </>}

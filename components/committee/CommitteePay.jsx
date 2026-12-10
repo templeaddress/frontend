@@ -112,7 +112,9 @@ export default function CommitteePay({ token }) {
     {invoice.link_expired ? <p className="mt-4 rounded-lg bg-amber-50 p-3">This link has expired. Please ask the committee to resend it.</p> : null}
     {notice && <p role="status" className="mt-4 rounded-lg bg-amber-50 p-3 text-amber-950">{notice}</p>}
     {state.error ? <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-red-800">{state.error}</p> : null}
-    <a className="mt-6 block text-center text-orange-800 underline" href={`/api/backend/committee/public/pay/${token}/pdf`}>PDF ഡൗൺലോഡ് · Download PDF</a>
-    {paid && <div className="mt-4 flex justify-center"><ListingReturnLink listing={invoice.committee}/></div>}
+    <div className="mt-6 grid gap-3 print:hidden">
+      <a className="block rounded-xl border border-orange-700 bg-white px-4 py-3 text-center font-semibold text-orange-800" href={`/api/backend/committee/public/pay/${token}/pdf`}>PDF ഡൗൺലോഡ് · Download PDF</a>
+      <div className="flex justify-center"><ListingReturnLink listing={invoice.committee} prominent/></div>
+    </div>
   </main>
 }

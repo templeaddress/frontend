@@ -4,6 +4,8 @@ import { Logo } from '@/components/ui'
 import { ANDROID_PLAY_STORE_URL } from '@/lib/app-downloads'
 import { SITE, whatsappLink } from '@/lib/site'
 import PublicText from '@/components/PublicText'
+import CookieSettingsButton from '@/components/CookieSettingsButton'
+import { analyticsMeasurementId } from '@/lib/analytics-config'
 
 const SOCIAL_ICONS = { facebook: Facebook, instagram: Instagram, youtube: Youtube, x: Twitter, linkedin: Linkedin }
 
@@ -43,7 +45,8 @@ export default function SiteFooter() {
         </div>
         {COLUMNS.map(([title, links]) => <nav key={title} aria-label={title} className="text-sm">
           <h2 className="font-sans text-sm font-bold text-white"><PublicText>{title}</PublicText></h2>
-          <ul className="mt-3 space-y-2">{links.map(([href, label]) => <li key={href}><Link href={href} className="text-brown-200 hover:text-white"><PublicText>{label}</PublicText></Link></li>)}</ul>
+          <ul className="mt-3 space-y-2">{links.map(([href, label]) => <li key={href}><Link href={href} className="text-brown-200 hover:text-white"><PublicText>{label}</PublicText></Link></li>)}
+            {title === 'Legal' && analyticsMeasurementId() && <li><CookieSettingsButton className="text-left text-brown-200 hover:text-white"><PublicText>Cookie settings</PublicText></CookieSettingsButton></li>}</ul>
         </nav>)}
       </div>
       <div className="mt-10 grid gap-6 border-t border-white/10 pt-6 md:grid-cols-2">

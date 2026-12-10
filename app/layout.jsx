@@ -3,6 +3,7 @@ import './globals.css'
 import DemoPortalGate from '@/components/DemoPortalGate'
 import SiteAnalytics from '@/components/SiteAnalytics'
 import { isProductionSite } from '@/lib/site-env'
+import { analyticsMeasurementId } from '@/lib/analytics-config'
 
 /* Bundled fonts keep builds independent of Google Fonts response formats. */
 const fraunces = localFont({
@@ -56,10 +57,7 @@ export const metadata = {
 }
 
 export default function RootLayout({ children }) {
-  const measurementId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID
-  const productionAnalytics = process.env.NODE_ENV === 'production'
-    && process.env.NEXT_PUBLIC_APP_ENV === 'production'
-    && /^G-[A-Z0-9]+$/.test(measurementId ?? '')
+  const measurementId = analyticsMeasurementId()
   return (
     <html
       lang="en"
@@ -68,7 +66,7 @@ export default function RootLayout({ children }) {
     >
       <body className="bg-brown-50 text-brown-900 antialiased">
         <DemoPortalGate>{children}</DemoPortalGate>
-        {productionAnalytics && <SiteAnalytics measurementId={measurementId} />}
+        {measurementId && <SiteAnalytics measurementId={measurementId} />}
       </body>
     </html>
   )

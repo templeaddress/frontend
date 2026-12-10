@@ -6,7 +6,7 @@ import { Suspense, useEffect, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   BadgeCheck, BarChart3, CalendarDays, ChevronLeft, ChevronRight, Clock3, ExternalLink, Gift, Landmark,
-  Mail, MapPin, MessageCircle, Phone, Share2, ShieldCheck, Sparkles, UserRound, X,
+  HandHeart, Mail, MapPin, MessageCircle, Phone, Share2, ShieldCheck, Sparkles, UserRound, X,
 } from 'lucide-react'
 
 import { clientApi, readAuth } from '@/lib/client-api'
@@ -136,6 +136,36 @@ function EnquiryForm({ listing }) {
   </form>
 }
 
+// Mobile only: the booking sidebar sits far below the tabs, so a floating button keeps the offerings one tap away.
+// It sits above the "Ask TempleAddress" button (bottom-right, z-40), clear of WhatsApp (bottom-left); the cookie banner (z-50) covers it until answered.
+function MobileOfferButton({ actions }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const close = event => { if (event.type === 'keydown' ? event.key === 'Escape' : !root.current?.contains(event.target)) setOpen(false) }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', close)
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close) }
+  }, [open])
+  if (!actions.length) return null
+  const itemClass = 'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-brown-900 hover:bg-saffron-50 focus-visible:bg-saffron-50 focus-visible:outline-none'
+  return <div ref={root} className="fixed bottom-[4.75rem] right-5 z-40 flex flex-col items-end gap-2 lg:hidden">
+    {open && <div id="listing-offer-menu" className="w-60 rounded-2xl bg-white p-2 shadow-soft ring-1 ring-brown-200">
+      <p className="px-3 pb-1 pt-1.5 text-xs font-semibold uppercase tracking-wide text-brown-500"><PublicText>Choose an offering</PublicText></p>
+      {actions.map(({ key, label, href, onSelect, Icon }) => {
+        const content = <><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-saffron-100 text-saffron-700"><Icon size={16} aria-hidden="true"/></span><PublicText>{label}</PublicText></>
+        return href
+          ? <Link key={key} href={href} className={itemClass} onClick={() => setOpen(false)}>{content}</Link>
+          : <button key={key} type="button" className={itemClass} onClick={() => { setOpen(false); onSelect() }}>{content}</button>
+      })}
+    </div>}
+    <button type="button" aria-expanded={open} aria-controls="listing-offer-menu" onClick={() => setOpen(value => !value)} className="flex items-center gap-2 rounded-full bg-saffron-500 px-4 py-3 text-sm font-bold text-white shadow-soft ring-2 ring-white transition hover:bg-saffron-600 focus-visible:outline-none focus-visible:ring-gold-400">
+      {open ? <X size={16} aria-hidden="true"/> : <HandHeart size={16} aria-hidden="true"/>}<PublicText>Book / Offer</PublicText>
+    </button>
+  </div>
+}
+
 export default function ListingDetailClient({ listing }) {
   const demoPortals = useDemoPortals()
   const showNearby = demoPortals || (listing.listing_type === 'temple' && Boolean(listing.nearby_places?.length))
@@ -178,6 +208,12 @@ export default function ListingDetailClient({ listing }) {
   const canBook = listing.booking_enabled && (onlinePoojas.length > 0 || (listing.events || []).some(event => event.registration_mode === 'paid_booking'))
   const canDonate = listing.donation_enabled && (listing.donation_purposes || []).length > 0
 
+  const offerActions = [
+    ...(canBook ? [{ key: 'book', label: 'Book Pooja', href: `/book/${listing.slug}`, Icon: Sparkles }] : []),
+    ...(canDonate ? [{ key: 'donate', label: 'Donation', href: `/donate/${listing.slug}`, Icon: Gift }] : []),
+    ...(isFestival ? [{ key: 'sponsor', label: 'Sponsor festival programme', Icon: CalendarDays, onSelect: () => { selectTab(5); window.setTimeout(() => document.getElementById('listing-sections')?.scrollIntoView({ behavior: 'smooth' }), 50) } }] : []),
+  ]
+
   async function share() {
     await clientApi(`listings/${listing.slug}/share`, { method: 'POST', auth: false, body: {} }).catch(() => null)
     if (navigator.share) await navigator.share({ title: listing.name_en, url: pageUrl }).catch(() => null)
@@ -197,7 +233,7 @@ export default function ListingDetailClient({ listing }) {
       </div>
     </section>
 
-    <nav className="sticky top-16 z-20 -mx-4 mt-4 overflow-x-auto bg-brown-50/95 px-4 py-3 backdrop-blur" aria-label="Listing sections"><div className="flex min-w-max gap-2">{tabs.slice(0, isFestival ? tabs.length : -1).map((name, index) => <button type="button" key={name} onClick={() => selectTab(index)} aria-pressed={tab === index} className={`btn !rounded-full !py-2 ${tab === index ? 'bg-brown-900 text-white' : 'border border-brown-200 bg-white text-brown-800'}`}><PublicText>{name}</PublicText></button>)}</div></nav>
+    <nav id="listing-sections" className="sticky top-16 z-20 scroll-mt-16 -mx-4 mt-4 overflow-x-auto bg-brown-50/95 px-4 py-3 backdrop-blur" aria-label="Listing sections"><div className="flex min-w-max gap-2">{tabs.slice(0, isFestival ? tabs.length : -1).map((name, index) => <button type="button" key={name} onClick={() => selectTab(index)} aria-pressed={tab === index} className={`btn !rounded-full !py-2 ${tab === index ? 'bg-brown-900 text-white' : 'border border-brown-200 bg-white text-brown-800'}`}><PublicText>{name}</PublicText></button>)}</div></nav>
 
     <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="space-y-6">
@@ -233,5 +269,6 @@ export default function ListingDetailClient({ listing }) {
         <ClaimPanel listing={listing}/>
       </aside>
     </div>
+    <MobileOfferButton actions={offerActions}/>
   </main></PublicShell>
 }
